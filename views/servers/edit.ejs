@@ -366,9 +366,10 @@ const _gate = 'stopped crashed'; %>
                         </div>
                     </div>
 
-                    <%# Pass current MOTD to JS %>
+                    <%# Pass current MOTD to JS. < is escaped so an MOTD holding "</script>"
+                        can't end this block early; JSON.parse reads < back as <. %>
                         <script id="motd-data"
-                            type="application/json"><%- JSON.stringify({ motd: currentMotd }) %></script>
+                            type="application/json"><%- JSON.stringify({ motd: currentMotd }).replace(/</g, '\\u003c') %></script>
 
                         <!-- Server Behavior -->
                         <div class="card mt-3">
