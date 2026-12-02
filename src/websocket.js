@@ -14,10 +14,20 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
     // Public connections (path /ws/status) are allowed without auth but
     // receive only safe, non-sensitive data.
     httpServer.on('upgrade', (request, socket, head) => {
-        const url = new URL(request.url, `http://${request.headers.host}`);
+        // Only the path matters here. Parsing it against the client's Host
+        // header threw on a malformed one, and a throw in this listener takes
+        // the whole process down, so parse against a fixed base and drop
+        // anything that still fails.
+        let pathname;
+        try {
+            pathname = new URL(request.url, 'http://localhost').pathname;
+        } catch {
+            socket.destroy();
+            return;
+        }
 
         // Public WebSocket for status pages — no auth required
-        if (url.pathname === '/ws/status') {
+        if (pathname === '/ws/status') {
             wss.handleUpgrade(request, socket, head, (ws) => {
                 ws.isPublic = true;
                 wss.emit('connection', ws, request);
