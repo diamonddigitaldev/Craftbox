@@ -331,6 +331,24 @@ await run.step('offers players the client-side mods as a zip', async () => {
     assert(page.includes(`/status/${fabric.id}/mods`), 'status page has no mods download');
 });
 
+await run.step('limits how often one address can download the mods', async () => {
+    // 20 per 15 minutes, the steps above' requests included
+    let refused = false;
+    for (let attempt = 0; attempt < 25 && !refused; attempt++) {
+        const res = await fetch(`${BASE_URL}/status/${fabric.id}/mods`, { headers: { accept: 'application/json' } });
+        await res.arrayBuffer();
+        if (res.status === 429) {
+            refused = true;
+        } else {
+            assert(res.status === 200, `download ${attempt + 1}: HTTP ${res.status}`);
+            assert(res.headers.get('ratelimit-limit') === '20', `RateLimit-Limit ${res.headers.get('ratelimit-limit')}`);
+        }
+    }
+    assert(refused, 'never refused');
+    const page = await fetch(`${BASE_URL}/status/${fabric.id}/mods`, { headers: { accept: 'text/html' } });
+    assert(page.status === 429 && /Too Many Requests/.test(await page.text()), 'a browser gets the error page');
+});
+
 console.log('Rate limiting');
 await run.step('doesn\'t count successful sign-ins toward the limit', async () => {
     // Each attempt is counted as it arrives and a success is taken back off

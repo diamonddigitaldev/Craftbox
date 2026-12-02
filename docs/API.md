@@ -458,7 +458,7 @@ Unauthenticated, mounted at the site root (not `/api/v1`). The `statusPagePublic
 | GET | `/status` | HTML index of servers with the public status page enabled |
 | GET | `/status/:id` | HTML status page for one server |
 | GET | `/status/:id/api` | JSON: `{"server": {id, name, state, port, version, serverType, playerCount, players, uptime, uptimeFormatted, statusPagePublic, advertisedIp}}` |
-| GET | `/status/:id/mods` | Zip of client-facing mods, packed before the response begins so it carries an exact `Content-Length`; `404` if none |
+| GET | `/status/:id/mods` | Zip of client-facing mods, packed before the response begins so it carries an exact `Content-Length`; `404` if none, `429` past the [rate limits](#rate-limiting) |
 
 Public responses are sanitized: internal states (`provisioning`, `backing_up`, `restoring`, `upgrading_jar`) are reported as `stopped`, and crash details, file paths, and JVM configuration are never exposed.
 
@@ -507,4 +507,4 @@ The server pings every 30 seconds and drops sockets that miss a pong.
 
 ## Rate limiting
 
-Only `POST /login` is rate limited: 5 failed sign-ins per 15 minutes per IP, after which every attempt is refused with `429` until the window has passed, the right password included. A successful sign-in isn't counted (before 1.2.3 it was), although it still shows in the `RateLimit-Remaining` header of its own response. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies in front of Craftbox so the client IP is read from `X-Forwarded-For` rather than being the proxy's own. There is currently **no rate limiting on `/api/v1`, `/status`, or the WebSocket** — be a considerate client, and treat API keys like passwords.
+`POST /login` is rate limited: 5 failed sign-ins per 15 minutes per IP, after which every attempt is refused with `429` until the window has passed, the right password included. A successful sign-in isn't counted (before 1.2.3 it was), although it still shows in the `RateLimit-Remaining` header of its own response. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies in front of Craftbox so the client IP is read from `X-Forwarded-For` rather than being the proxy's own. The public mods download, `GET /status/:id/mods`, is limited too: 20 per 15 minutes per IP, and at most two being prepared at once across the panel, since each is packed on disk before it is sent; past either limit it answers `429` (with `Retry-After` when it's the second). There is currently **no rate limiting on `/api/v1`, the rest of `/status`, or the WebSocket** — be a considerate client, and treat API keys like passwords.
