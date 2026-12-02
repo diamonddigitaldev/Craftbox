@@ -469,7 +469,7 @@ Public responses are sanitized: internal states (`provisioning`, `backing_up`, `
 
 The WebSocket shares the panel's HTTP port (`ws://<host>:6464/` or `wss://` behind TLS).
 
-- **Authenticated socket** — connect to the root path with a valid **session cookie**. Bearer API keys are **not** accepted on the WebSocket; the upgrade is rejected with `401` when no session exists. Bearer clients should poll [`GET /servers/:id/console`](#console) instead.
+- **Authenticated socket** — connect to the root path with a valid **session cookie**. Bearer API keys are **not** accepted on the WebSocket; the upgrade is rejected with `401` when no session exists. Bearer clients should poll [`GET /servers/:id/console`](#console) instead. A handshake that carries an `Origin` header must come from a page on the host it was sent to (the `Host` header, or `X-Forwarded-Host` from a proxy), or from an origin listed in `ALLOWED_ORIGINS`; anything else is rejected with `403`, so another site can't open the socket with the user's cookie. A client that sends no `Origin` (not a browser page) is unaffected.
 - **Public socket** — connect to `/ws/status` (no auth). Receives the sanitized subset only: no console history/output, public state mapping, crash messages reduced to "Server crashed".
 
 The server pings every 30 seconds and drops sockets that miss a pong.
