@@ -71,16 +71,21 @@ ENV LANG=C.UTF-8
 
 WORKDIR /app
 
+# The app is owned by root and only readable by craftbox, which runs the panel
+# and every Minecraft server. A server runs whatever code its mods and plugins
+# carry, so if craftbox could write here, one bad mod could rewrite the panel.
+# Only /app/data (created and handed to craftbox by entrypoint.sh) is writable.
+
 # Compiled dependencies from the builder stage
-COPY --from=builder --chown=craftbox:craftbox /app/node_modules ./node_modules
-COPY --chown=craftbox:craftbox package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY package*.json ./
 # The AGPL's text goes with every copy distributed, the image included
-COPY --chown=craftbox:craftbox LICENSE ./
+COPY LICENSE ./
 
 # Application source
-COPY --chown=craftbox:craftbox src/ ./src/
-COPY --chown=craftbox:craftbox views/ ./views/
-COPY --chown=craftbox:craftbox public/ ./public/
+COPY src/ ./src/
+COPY views/ ./views/
+COPY public/ ./public/
 
 # Expose panel port and Minecraft server port range
 EXPOSE 6464
