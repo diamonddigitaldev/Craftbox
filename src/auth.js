@@ -12,6 +12,12 @@ const BCRYPT_ROUNDS = 12;
 // because bcrypt.compare runs, <5ms when it doesn't).
 const DUMMY_HASH = bcrypt.hashSync('craftbox-dummy-do-not-match', BCRYPT_ROUNDS);
 
+// A username as typed into the login form, for the log: quoted and escaped, so
+// a newline in it can't start a fake log line, and cut short.
+function logSafe(value) {
+    return JSON.stringify(String(value).slice(0, 64));
+}
+
 // Find user by username (scans all users — fine for small user count)
 async function findUserByUsername(username) {
     const all = await usersDb.all();
@@ -42,13 +48,13 @@ passport.use(new LocalStrategy(async (username, password, done) => {
             // Equalize timing with the user-found path so response time
             // doesn't leak whether the username exists.
             await bcrypt.compare(password, DUMMY_HASH);
-            log('warn', `Failed login attempt for username: ${username}`);
+            log('warn', `Failed login attempt for username: ${logSafe(username)}`);
             return done(null, false, { message: 'Invalid username or password.' });
         }
 
         const valid = await comparePassword(password, user.passwordHash);
         if (!valid) {
-            log('warn', `Failed login attempt for username: ${username}`);
+            log('warn', `Failed login attempt for username: ${logSafe(username)}`);
             return done(null, false, { message: 'Invalid username or password.' });
         }
 
