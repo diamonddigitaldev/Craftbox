@@ -36,7 +36,10 @@ function isAtLeast(version, release, firstSnapshot) {
         const [, firstYear, firstWeek] = SNAPSHOT_RE.exec(firstSnapshot);
         return Number(year) * 100 + Number(week) >= Number(firstYear) * 100 + Number(firstWeek);
     }
-    const cleaned = v.replace(/[ _-]?(?:pre|rc).*$/i, '');
+    // Cut at the first pre-release marker. Sliced rather than replaced with
+    // /…pre.*$/, which backtracks badly on a long run of "rc".
+    const marker = v.search(/[ _-]?(?:pre|rc)/i);
+    const cleaned = marker === -1 ? v : v.slice(0, marker);
     if (!isReleaseVersion(cleaned)) return true;
     const a = cleaned.split('.').map(Number);
     const b = release.split('.').map(Number);

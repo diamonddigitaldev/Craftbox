@@ -366,9 +366,10 @@ const _gate = 'stopped crashed'; %>
                         </div>
                     </div>
 
-                    <%# Pass current MOTD to JS %>
+                    <%# Pass current MOTD to JS. < is escaped so an MOTD holding "</script>"
+                        can't end this block early; JSON.parse reads < back as <. %>
                         <script id="motd-data"
-                            type="application/json"><%- JSON.stringify({ motd: currentMotd }) %></script>
+                            type="application/json"><%- JSON.stringify({ motd: currentMotd }).replace(/</g, '\\u003c') %></script>
 
                         <!-- Server Behavior -->
                         <div class="card mt-3">
@@ -716,6 +717,14 @@ const _gate = 'stopped crashed'; %>
                                 <label class="form-check-label" for="upgradeBackup">Create backup before
                                     upgrading</label>
                             </div>
+                            <% if (contentType) { %>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="upgradeContent" checked
+                                    data-label="<%= contentType.label.toLowerCase() %>">
+                                <label class="form-check-label" for="upgradeContent">Update
+                                    <%= contentType.label.toLowerCase() %> from Modrinth</label>
+                            </div>
+                            <% } %>
                         </div>
                         <div class="modal-footer border-0 pt-0">
                             <button type="button" class="btn btn-secondary btn-sm"

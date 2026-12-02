@@ -2,12 +2,15 @@
 // "WebSocket protocol"), against a vanilla server started for real. Session
 // auth on the upgrade, subscribing, the console stream, `command` (whose
 // field is `line`), state, event, operation and change broadcasts, and the
-// public /ws/status socket's reduced view.
+// public /ws/status socket's reduced view. Also the handshake's own checks:
+// another site's page is turned away, and a malformed request can't take the
+// panel down.
 //
 //   CRAFTBOX_URL=http://localhost:6464 node test/ci/websocket.mjs
 
+import net from 'node:net';
 import {
-    waitForPanel, openPanel, apiClient, provisionServer, waitForState, withUpstream,
+    BASE_URL, waitForPanel, openPanel, apiClient, provisionServer, waitForState, withUpstream,
     openSocket, upgradeStatus, createRunner, assert, assertStatus, sleep
 } from './lib.mjs';
 
@@ -30,6 +33,37 @@ await run.step('refuses an upgrade without a signed-in session', async () => {
     assert(await upgradeStatus('/') === 401, 'no cookie');
     assert(await upgradeStatus('/', { cookie: 'connect.sid=s%3Anot-a-session.sig' }) === 401, 'forged cookie');
     assert(await upgradeStatus('/', { authorization: `Bearer ${key}` }) === 401, 'an API key is not a session');
+});
+await run.step("refuses a signed-in upgrade from another site's page", async () => {
+    const panel = new URL(BASE_URL);
+    const cookie = session.cookie;
+    assert(await upgradeStatus('/', { cookie, origin: 'https://evil.example' }) === 403, 'another site');
+    assert(await upgradeStatus('/', { cookie, origin: `http://${panel.hostname}:1` }) === 403,
+        'another port on the same host, which the cookie is still sent to');
+    assert(await upgradeStatus('/', { cookie, origin: 'null' }) === 403, 'an opaque origin');
+    assert(await upgradeStatus('/', { cookie, origin: panel.origin }) === 101, "the panel's own page");
+    assert(await upgradeStatus('/', { cookie, origin: 'https://craftbox.example.com', 'x-forwarded-host': 'craftbox.example.com' }) === 101,
+        "the panel's page behind a proxy that rewrites Host");
+    assert(await upgradeStatus('/', { cookie }) === 101, 'a client that sends no Origin');
+    assert(await upgradeStatus('/ws/status', { origin: 'https://evil.example' }) === 101,
+        'the public socket stays open to pages elsewhere, which embed status');
+});
+await run.step('stays up after an upgrade with a malformed Host header or target', async () => {
+    const panel = new URL(BASE_URL);
+    const CRLF = '\r\n';
+    for (const head of [['GET / HTTP/1.1', 'Host: [bad'], ['GET http://[bad/ HTTP/1.1', 'Host: localhost']]) {
+        await new Promise((resolve) => {
+            const sock = net.connect(Number(panel.port || 80), panel.hostname, () => {
+                sock.write([...head, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13',
+                    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', '', ''].join(CRLF));
+            });
+            sock.on('error', () => {});
+            sock.on('close', resolve);
+            setTimeout(() => { sock.destroy(); resolve(); }, 3000);
+        });
+    }
+    const res = await fetch(`${BASE_URL}/login`, { redirect: 'manual' });
+    assert(res.status < 500, `the panel still answers (HTTP ${res.status})`);
 });
 await run.step('opens for a session, and publicly on /ws/status', async () => {
     socket = await openSocket({ cookie: session.cookie });

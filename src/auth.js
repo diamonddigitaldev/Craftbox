@@ -12,6 +12,12 @@ const BCRYPT_ROUNDS = 12;
 // because bcrypt.compare runs, <5ms when it doesn't).
 const DUMMY_HASH = bcrypt.hashSync('craftbox-dummy-do-not-match', BCRYPT_ROUNDS);
 
+// A username as typed into the login form, for the log: quoted and escaped, so
+// a newline in it can't start a fake log line, and cut short.
+function logSafe(value) {
+    return JSON.stringify(String(value).slice(0, 64));
+}
+
 // Find user by username (scans all users — fine for small user count)
 async function findUserByUsername(username) {
     const all = await usersDb.all();
@@ -42,13 +48,13 @@ passport.use(new LocalStrategy(async (username, password, done) => {
             // Equalize timing with the user-found path so response time
             // doesn't leak whether the username exists.
             await bcrypt.compare(password, DUMMY_HASH);
-            log('warn', `Failed login attempt for username: ${username}`);
+            log('warn', `Failed login attempt for username: ${logSafe(username)}`);
             return done(null, false, { message: 'Invalid username or password.' });
         }
 
         const valid = await comparePassword(password, user.passwordHash);
         if (!valid) {
-            log('warn', `Failed login attempt for username: ${username}`);
+            log('warn', `Failed login attempt for username: ${logSafe(username)}`);
             return done(null, false, { message: 'Invalid username or password.' });
         }
 
@@ -67,10 +73,27 @@ passport.serializeUser((user, done) => {
     done(null, user.id);
 });
 
-passport.deserializeUser(async (id, done) => {
+// A session belongs to a sign-in, and a password change ends every sign-in
+// made before it: a session or cookie someone else holds stops working the
+// moment the password is changed, not when it next idles out. Sessions record
+// when they signed in (markSignedIn); one older than the last password change,
+// or one from before sign-in times were recorded once the password has since
+// changed, no longer counts.
+function markSignedIn(session) {
+    if (session) session.signedInAt = Date.now();
+}
+
+function sessionStillValid(session, user) {
+    if (!user) return false;
+    if (!user.passwordChangedAt) return true;
+    const signedInAt = Number(session?.signedInAt) || 0;
+    return signedInAt >= Date.parse(user.passwordChangedAt);
+}
+
+passport.deserializeUser(async (req, id, done) => {
     try {
         const user = await findUserById(id);
-        done(null, user || false);
+        done(null, user && sessionStillValid(req.session, user) ? user : false);
     } catch (err) {
         done(err);
     }
@@ -80,6 +103,8 @@ module.exports = {
     passport,
     findUserByUsername,
     findUserById,
+    markSignedIn,
+    sessionStillValid,
     hashPassword,
     comparePassword
 };

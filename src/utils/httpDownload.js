@@ -6,16 +6,19 @@ const { pipeline } = require('stream/promises');
 const pkg = require('../../package.json');
 
 const USER_AGENT = `Craftbox/${pkg.version} (github.com/diamonddigitaldev/Craftbox)`;
+const MAX_REDIRECTS = 5;
 
 // Hosts a Modrinth modpack is allowed to pull files from (the .mrpack spec
-// whitelist), plus objects.githubusercontent.com — github.com release-asset
-// links redirect there, so the post-redirect check needs it too.
+// whitelist), plus the hosts github.com release-asset links redirect to:
+// release-assets.githubusercontent.com now, objects.githubusercontent.com
+// before that. Each redirect hop is checked, so they need to be listed too.
 const DOWNLOAD_HOST_WHITELIST = new Set([
     'cdn.modrinth.com',
     'github.com',
     'raw.githubusercontent.com',
     'gitlab.com',
-    'objects.githubusercontent.com'
+    'objects.githubusercontent.com',
+    'release-assets.githubusercontent.com'
 ]);
 
 /**
@@ -67,21 +70,34 @@ async function downloadToFile(url, destPath, opts = {}) {
 
     if (enforceWhitelist) assertWhitelistedUrl(url);
 
+    // With the whitelist on, redirects are followed by hand so each hop is
+    // checked before it is requested: following them automatically and checking
+    // only the final URL would already have sent a request to whatever host a
+    // redirect named.
+    const signal = AbortSignal.timeout(timeoutMs);
     let res;
+    let current = url;
     try {
-        res = await fetch(url, {
-            headers: { 'User-Agent': USER_AGENT, ...headers },
-            redirect: 'follow',
-            signal: AbortSignal.timeout(timeoutMs)
-        });
+        for (let hops = 0; ; hops++) {
+            res = await fetch(current, {
+                headers: { 'User-Agent': USER_AGENT, ...headers },
+                redirect: enforceWhitelist ? 'manual' : 'follow',
+                signal
+            });
+            if (!enforceWhitelist || res.status < 300 || res.status >= 400) break;
+            const location = res.headers.get('location');
+            try { await res.body?.cancel(); } catch { /* nothing left to read */ }
+            if (!location) throw new Error(`HTTP ${res.status} with no redirect target`);
+            if (hops >= MAX_REDIRECTS) throw new Error('too many redirects');
+            current = new URL(location, current).href;
+            assertWhitelistedUrl(current);
+        }
     } catch (err) {
+        if (err && /^(Refusing non-HTTPS|Download host not allowed|Invalid download URL)/.test(err.message)) throw err;
         const reason = err && err.name === 'TimeoutError' ? 'timed out' : (err.message || String(err));
         throw new Error(`Download failed for ${label}: ${reason}`);
     }
     if (!res.ok) throw new Error(`Download failed for ${label}: HTTP ${res.status}`);
-    // Redirect hardening: the URL we validated is not necessarily the one that
-    // answered. res.url is the final URL after redirects.
-    if (enforceWhitelist && res.url) assertWhitelistedUrl(res.url);
     if (!res.body) throw new Error(`Download failed for ${label}: empty response body`);
 
     const algo = sha512 ? 'sha512' : (sha1 ? 'sha1' : null);

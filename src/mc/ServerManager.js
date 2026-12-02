@@ -4,6 +4,7 @@ const { canPerformAction, canTransition } = require('./stateMachine');
 const { syncServerConfig } = require('./syncServerConfig');
 const { log } = require('../utils/log');
 const { addressesOverlap, serverIpOf } = require('../utils/portClash');
+const { assertContentIdle } = require('../utils/contentLock');
 
 class ServerManager {
     constructor() {
@@ -149,6 +150,8 @@ class ServerManager {
         // Before _ensureProcess: a restarting server reads as `stopped`, so the
         // rebuild branch would fire and orphan the pending respawn timer.
         this._assertNotRestarting(serverId);
+        // Not while a Modrinth install or update is swapping its jars
+        assertContentIdle(serverId);
         const proc = await this._ensureProcess(serverId);
 
         if (!canPerformAction(proc.state, 'start')) {
@@ -251,6 +254,12 @@ class ServerManager {
             const err = new Error('Server is restarting. Wait for it to come back up.');
             err.status = 409;
             throw err;
+        }
+
+        // A backup, restore or jar upgrade would read or replace a content
+        // folder a Modrinth install or update is still swapping jars in.
+        if ([STATES.BACKING_UP, STATES.RESTORING, STATES.UPGRADING_JAR].includes(newState)) {
+            assertContentIdle(serverId);
         }
 
         // Honour the transition table. This used to write any allowed target

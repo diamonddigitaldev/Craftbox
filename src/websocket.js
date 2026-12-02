@@ -1,5 +1,43 @@
 const WebSocket = require('ws');
 const { log } = require('./utils/log');
+const { findUserById, sessionStillValid } = require('./auth');
+
+// Extra page origins allowed to open the signed-in socket, for a reverse proxy
+// that passes on neither the browser's Host nor an X-Forwarded-Host.
+const ALLOWED_ORIGINS = new Set(String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(o => o.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean));
+
+function firstHeaderValue(value) {
+    return String(value || '').split(',')[0].trim().toLowerCase();
+}
+
+/**
+ * Whether a signed-in WebSocket handshake comes from the panel's own pages.
+ * Browsers don't apply CORS to WebSockets and send the session cookie to any
+ * page on the same site (another port or subdomain counts), so without this a
+ * page there could open the socket as the signed-in user, read every console
+ * and send commands. A browser always sends Origin on the handshake; a script
+ * can't change it, nor add Host or X-Forwarded-Host, so the page's host must
+ * match the host the request was made to, before or behind a proxy. A
+ * handshake without Origin isn't from a browser page, and is let through.
+ */
+function originAllowed(request) {
+    const origin = request.headers.origin;
+    if (!origin) return true;
+    let parsed;
+    try {
+        parsed = new URL(origin);
+    } catch {
+        return false;
+    }
+    if (ALLOWED_ORIGINS.has(parsed.origin.toLowerCase())) return true;
+    const pageHost = parsed.host.toLowerCase();
+    return [request.headers.host, request.headers['x-forwarded-host']]
+        .map(firstHeaderValue)
+        .some(host => host && host === pageHost);
+}
 
 /**
  * Initialize WebSocket server on the given HTTP server.
@@ -14,14 +52,33 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
     // Public connections (path /ws/status) are allowed without auth but
     // receive only safe, non-sensitive data.
     httpServer.on('upgrade', (request, socket, head) => {
-        const url = new URL(request.url, `http://${request.headers.host}`);
+        // Only the path matters here. Parsing it against the client's Host
+        // header threw on a malformed one, and a throw in this listener takes
+        // the whole process down, so parse against a fixed base and drop
+        // anything that still fails.
+        let pathname;
+        try {
+            pathname = new URL(request.url, 'http://localhost').pathname;
+        } catch {
+            socket.destroy();
+            return;
+        }
 
         // Public WebSocket for status pages — no auth required
-        if (url.pathname === '/ws/status') {
+        if (pathname === '/ws/status') {
             wss.handleUpgrade(request, socket, head, (ws) => {
                 ws.isPublic = true;
                 wss.emit('connection', ws, request);
             });
+            return;
+        }
+
+        if (!originAllowed(request)) {
+            log('warn', `WebSocket connection rejected: page origin ${JSON.stringify(String(request.headers.origin).slice(0, 200))} `
+                + `doesn't match host ${JSON.stringify(String(request.headers.host || '').slice(0, 200))}. Behind a reverse proxy, `
+                + 'pass on the Host header or X-Forwarded-Host, or list the origin in ALLOWED_ORIGINS.');
+            socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+            socket.destroy();
             return;
         }
 
@@ -33,9 +90,17 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
             end: () => {}
         };
 
-        sessionMiddleware(request, res, () => {
+        sessionMiddleware(request, res, async () => {
             const userId = request.session?.passport?.user;
-            if (!userId) {
+            // The session is read here directly rather than through Passport,
+            // so check its user still exists and it predates no password change.
+            let user = null;
+            try {
+                user = userId ? await findUserById(userId) : null;
+            } catch (err) {
+                log('error', `WebSocket session check failed: ${err.message}`);
+            }
+            if (!user || !sessionStillValid(request.session, user)) {
                 log('warn', 'WebSocket connection rejected: not authenticated.');
                 socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
                 socket.destroy();

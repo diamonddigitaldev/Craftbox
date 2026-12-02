@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
@@ -138,8 +139,33 @@ router.get('/status/:id', async (req, res) => {
     }
 });
 
+// The mods download is public, and each one stages a zip of the mods on disk
+// before sending it. Without a cap, enough parallel requests from anyone with
+// a status link could fill the disk the worlds are saved on. A few at a time
+// across the panel, and a per-address limit on top.
+const MAX_MODS_DOWNLOADS = 2;
+let modsDownloads = 0;
+
+function refuseModsDownload(req, res, message, retryAfterSeconds) {
+    if (retryAfterSeconds) res.setHeader('Retry-After', String(retryAfterSeconds));
+    if (req.accepts(['json', 'html']) === 'html') {
+        return res.status(429).render('errors/429', {
+            title: 'Too Many Requests', message, navbar: false, user: null
+        });
+    }
+    return res.status(429).json({ error: message });
+}
+
+const modsDownloadLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => refuseModsDownload(req, res, 'Too many downloads. Try again later.')
+});
+
 // GET /status/:id/mods — Download mods folder as ZIP
-router.get('/status/:id/mods', async (req, res) => {
+router.get('/status/:id/mods', modsDownloadLimiter, async (req, res) => {
     if (!UUID_RE.test(req.params.id)) {
         return res.status(404).json({ error: 'Not found.' });
     }
@@ -174,17 +200,25 @@ router.get('/status/:id/mods', async (req, res) => {
             try { return sum + fs.statSync(path.join(modsDir, file.onDiskName)).size; } catch { return sum; }
         }, 0);
 
-        await sendArchiveDownload(req, res, {
-            filename: `${safeName}_mods.zip`,
-            estimatedBytes,
-            describe: `Mods download of "${server.name}"`,
-            build(archive) {
-                for (const file of includedFiles) {
-                    // Always write the clean .jar filename so the player's mod loader will pick it up.
-                    archive.file(path.join(modsDir, file.onDiskName), { name: 'mods/' + file.displayName });
+        if (modsDownloads >= MAX_MODS_DOWNLOADS) {
+            return refuseModsDownload(req, res, 'Too many downloads in progress. Try again in a minute.', 30);
+        }
+        modsDownloads++;
+        try {
+            await sendArchiveDownload(req, res, {
+                filename: `${safeName}_mods.zip`,
+                estimatedBytes,
+                describe: `Mods download of "${server.name}"`,
+                build(archive) {
+                    for (const file of includedFiles) {
+                        // Always write the clean .jar filename so the player's mod loader will pick it up.
+                        archive.file(path.join(modsDir, file.onDiskName), { name: 'mods/' + file.displayName });
+                    }
                 }
-            }
-        });
+            });
+        } finally {
+            modsDownloads--;
+        }
     } catch (err) {
         log('error', `Mods download error: ${err.message}`);
         if (!res.headersSent) {

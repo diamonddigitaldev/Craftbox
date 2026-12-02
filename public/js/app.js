@@ -750,7 +750,8 @@ function isOverlayVisible() {
 function showOverlay(title, desc) {
     var el = _getOverlay();
     document.getElementById('overlay-title').textContent = title || '';
-    document.getElementById('overlay-desc').innerHTML = desc || '';
+    // Plain text: callers pass file names, which can hold markup
+    document.getElementById('overlay-desc').textContent = desc || '';
     el.classList.remove('d-none');
     _overlayVisible = true;
 }

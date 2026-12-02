@@ -234,11 +234,14 @@
                         : crashReason === 'signal'
                             ? ': its process was killed, as the system does when it runs out of memory'
                             : '';
-                    var exitText = exitCode != null
-                        ? ' Exit code: <strong>' + exitCode + '</strong>.'
-                        : '';
-                    crashText.innerHTML = 'Server crashed' + reasonText + '.' + exitText
-                        + (autoRestart ? ' Auto-restart is enabled.' : '');
+                    // Built from text nodes: nothing from the socket is read as HTML
+                    crashText.textContent = 'Server crashed' + reasonText + '.';
+                    if (exitCode != null) {
+                        var exitStrong = document.createElement('strong');
+                        exitStrong.textContent = String(exitCode);
+                        crashText.append(' Exit code: ', exitStrong, '.');
+                    }
+                    if (autoRestart) crashText.append(' Auto-restart is enabled.');
                 }
                 crashBanner.style.display = 'flex';
             } else {

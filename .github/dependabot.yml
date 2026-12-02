@@ -10,3 +10,9 @@ updates:
       - "/"
     schedule:
       interval: "monthly"
+  # The workflows pin each action to a commit, so they only move when these
+  # PRs move them
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
