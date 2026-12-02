@@ -15,6 +15,7 @@ const { getContentType } = require('../../utils/contentType');
 const { logEvent } = require('../../utils/eventLogger');
 const { log } = require('../../utils/log');
 const { notifyContentChanged } = require('../../utils/liveUpdates');
+const { claimContent, releaseContent } = require('../../utils/contentLock');
 // Shared with the server routes — accepts snapshot/pre-release ids so
 // browsing plugins/mods still works on snapshot servers.
 const { MC_VERSION_RE } = require('../../utils/mcVersion');
@@ -235,11 +236,28 @@ router.post('/servers/:id/modrinth-install', async (req, res) => {
         return res.status(400).json({ error: 'Invalid version id.' });
     }
 
+    // Taken before the first await, straight after the stopped check above, so
+    // nothing can start the server (or another install or update) in between.
+    try {
+        claimContent(server.id);
+    } catch (err) {
+        return res.status(409).json({ error: err.message });
+    }
+
     const installed = [];
     try {
         fs.mkdirSync(path.join(SERVERS_DIR, server.id, contentType.folder), { recursive: true });
-        await installProject({ server, installed, seenProjects: await installedProjectIds(server) },
-            projectId, versionId || null, 0);
+        // The projects already on the server, so a dependency there in another
+        // version isn't installed beside it. If Modrinth can't say, install
+        // anyway: a file of the same name is still caught below.
+        let seenProjects;
+        try {
+            seenProjects = await installedProjectIds(server);
+        } catch (err) {
+            log('warn', `Modrinth install for ${server.id}: couldn't list the installed projects (${err.message}), going on without.`);
+            seenProjects = new Set();
+        }
+        await installProject({ server, installed, seenProjects }, projectId, versionId || null, 0);
         const names = installed.map(i => `"${i.filename}"`).join(', ');
         logEvent(server.id, 'action', `Installed ${names} from Modrinth`, { initiatedBy: req.user.username }).catch(() => {});
         log('info', `Installed ${names} from Modrinth into server ${server.id}.`);
@@ -250,6 +268,7 @@ router.post('/servers/:id/modrinth-install', async (req, res) => {
         log('error', `Modrinth install failed for server ${server.id}: ${err.message}`);
         res.status(500).json({ error: err.message || 'Install failed.' });
     } finally {
+        releaseContent(server.id);
         // A dependency that failed part-way still left the earlier files on
         // disk, so the listing moved either way.
         if (installed.length > 0) notifyContentChanged(req, server.id, 'plugins');

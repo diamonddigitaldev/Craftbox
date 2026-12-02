@@ -14,6 +14,7 @@ const { isZipFile } = require('../utils/uploadSafety');
 const { DISABLED_SUFFIX, listModFiles, renameModEnv } = require('../utils/modEnvironment');
 const { downloadToFile } = require('../utils/httpDownload');
 const { log } = require('../utils/log');
+const { claimContent, releaseContent } = require('../utils/contentLock');
 
 // Craftbox server type -> Modrinth loader facets. Plugin platforms accept
 // their upstream families (a Bukkit/Spigot plugin runs fine on Paper).
@@ -84,17 +85,23 @@ function isCompatible(version, { loaders, gameVersions }) {
         && (!gameVersions || (version.game_versions || []).some(g => gameVersions.includes(g)));
 }
 
-// The listed files of the server's content folder, keyed by SHA-512
+// The listed files of the server's content folder with their SHA-512, one
+// entry per file: two files with the same bytes under different names are
+// still two files, and both need updating.
 async function hashContent(server) {
-    const byHash = new Map();
+    const entries = [];
     const contentDir = contentDirFor(server);
-    if (!contentDir) return byHash;
+    if (!contentDir) return entries;
     for (const file of listModFiles(contentDir)) {
         try {
-            byHash.set(await hashJarCached(path.join(contentDir, file.onDiskName)), file);
+            entries.push({ hash: await hashJarCached(path.join(contentDir, file.onDiskName)), file });
         } catch { /* unreadable file — skip it */ }
     }
-    return byHash;
+    return entries;
+}
+
+function uniqueHashes(entries) {
+    return [...new Set(entries.map(e => e.hash))];
 }
 
 /**
@@ -102,7 +109,7 @@ async function hashContent(server) {
  * whichever versions they are.
  */
 async function installedProjectIds(server) {
-    const hashes = [...(await hashContent(server)).keys()];
+    const hashes = uniqueHashes(await hashContent(server));
     const current = hashes.length ? await modrinth.getVersionsByHashes(hashes, 'sha512') : {};
     return new Set(Object.values(current || {}).map(v => v && v.project_id).filter(Boolean));
 }
@@ -119,9 +126,9 @@ async function installedProjectIds(server) {
  * disabled and still want updating.
  */
 async function scanInstalled(server) {
-    const byHash = await hashContent(server);
-    if (byHash.size === 0) return [];
-    const hashes = [...byHash.keys()];
+    const entries = await hashContent(server);
+    if (entries.length === 0) return [];
+    const hashes = uniqueHashes(entries);
     const compat = compatibilityFor(server);
     const [current, latest] = await Promise.all([
         modrinth.getVersionsByHashes(hashes, 'sha512'),
@@ -129,7 +136,7 @@ async function scanInstalled(server) {
     ]);
 
     const rows = [];
-    for (const [hash, file] of byHash) {
+    for (const { hash, file } of entries) {
         const version = current && current[hash];
         if (!version || !version.project_id) continue;
         let newest = (latest && latest[hash]) || null;
@@ -257,16 +264,27 @@ async function installProject(ctx, pid, wantedVersionId, depth) {
 }
 
 // Swap one scanned file for its project's newest version. The new jar is
-// downloaded beside the old one and verified before the old one goes, so a
-// failed download leaves the mod as it was. A disabled (client-only) mod
-// stays disabled, and its environment tag follows it to the new file name.
-async function replaceWithLatest(server, contentDir, row) {
+// downloaded beside the old one and verified first, and the old file is moved
+// aside rather than deleted until the new one is in place, so a failure at any
+// step leaves the mod as it was. A disabled (client-only) mod stays disabled,
+// and its environment tag follows it to the new file name. A file already at
+// the new name is only replaced when isOwnName says it is the same project's
+// (one of its listed files, or one this update put there), never another
+// project's jar.
+async function replaceWithLatest(server, contentDir, row, isOwnName) {
     const file = primaryJar(row.latest);
     const newName = path.basename(file.filename);
     const dest = path.join(contentDir, newName);
     if (!isPathInside(contentDir, dest)) throw new Error('Invalid file name.');
+    if (newName !== row.filename && !isOwnName(newName)
+        && (fs.existsSync(dest) || fs.existsSync(dest + DISABLED_SUFFIX))) {
+        throw new Error(`A different file named "${newName}" is already installed.`);
+    }
 
-    const temp = path.join(contentDir, `.craftbox-update-${crypto.randomUUID()}.tmp`);
+    const tag = crypto.randomUUID();
+    const temp = path.join(contentDir, `.craftbox-update-${tag}.tmp`);
+    const oldPath = path.join(contentDir, row.filename);
+    const asideList = [];
     try {
         await downloadToFile(file.url, temp, {
             maxBytes: MAX_JAR_BYTES,
@@ -275,25 +293,31 @@ async function replaceWithLatest(server, contentDir, row) {
         });
         if (!isZipFile(temp)) throw new Error(`"${newName}" is not a valid jar file.`);
 
-        const oldPath = path.join(contentDir, row.filename);
-        for (const p of [oldPath, oldPath + DISABLED_SUFFIX]) {
-            try { fs.unlinkSync(p); } catch (err) { if (err.code !== 'ENOENT') throw err; }
-        }
-        // The new name can already be on disk as a stray copy of the same
-        // mod; the update replaces that too, in either form.
-        for (const p of [dest, dest + DISABLED_SUFFIX]) {
-            try { fs.unlinkSync(p); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+        // The old file in either form, and a copy of the same mod already at
+        // the new name, all go aside until the new jar is in.
+        for (const p of new Set([oldPath, oldPath + DISABLED_SUFFIX, dest, dest + DISABLED_SUFFIX])) {
+            if (!fs.existsSync(p)) continue;
+            const aside = path.join(contentDir, `.craftbox-old-${tag}-${asideList.length}.tmp`);
+            fs.renameSync(p, aside);
+            asideList.push({ from: p, aside });
         }
         fs.renameSync(temp, row.disabled ? dest + DISABLED_SUFFIX : dest);
+    } catch (err) {
+        // Put back whatever went aside before the failure
+        for (const { from, aside } of asideList.reverse()) {
+            try { fs.renameSync(aside, from); } catch { /* best effort */ }
+        }
+        asideList.length = 0;
+        throw err;
     } finally {
         try { fs.unlinkSync(temp); } catch { /* moved into place, or never written */ }
+    }
+    for (const { aside } of asideList) {
+        try { fs.unlinkSync(aside); } catch { /* left for the folder listing to ignore */ }
     }
     await renameModEnv(server.id, row.filename, newName);
     return newName;
 }
-
-// One update at a time per server: two would race on the same files.
-const busyServers = new Set();
 
 /**
  * Update the server's Modrinth mods or plugins to the newest version each has
@@ -306,7 +330,9 @@ const busyServers = new Set();
  *           skipped: [{filename, reason}] }
  * `skipped` names each requested file that wasn't updated: not a Modrinth
  * file, already up to date, no version for this server, or a failed download.
- * Throws an error with httpStatus 409 when an update is already running.
+ * Throws an error with httpStatus 409 when an install or update is already
+ * running on the server (see utils/contentLock), which also holds off a start,
+ * backup, restore or jar upgrade until this one is done.
  */
 async function updateContent(server, { filenames } = {}) {
     const contentDir = contentDirFor(server);
@@ -315,12 +341,7 @@ async function updateContent(server, { filenames } = {}) {
         e.httpStatus = 400;
         throw e;
     }
-    if (busyServers.has(server.id)) {
-        const e = new Error('An update is already running for this server.');
-        e.httpStatus = 409;
-        throw e;
-    }
-    busyServers.add(server.id);
+    claimContent(server.id);
     try {
         const rows = await scanInstalled(server);
         const byName = new Map(rows.map(r => [r.filename, r]));
@@ -339,15 +360,22 @@ async function updateContent(server, { filenames } = {}) {
             targets = rows.filter(r => r.updateAvailable);
             for (const r of rows) {
                 if (!r.latest) skipped.push({ filename: r.filename, reason: 'no-compatible-version' });
+                else if (!r.updateAvailable) skipped.push({ filename: r.filename, reason: 'up-to-date' });
             }
         }
 
         const updated = [];
+        // New file names this run has put in place, so a second copy of the
+        // same mod can replace what the first one's update just wrote
+        const placedNames = new Set();
         const queue = targets.slice();
         async function worker() {
             for (let row = queue.shift(); row; row = queue.shift()) {
                 try {
-                    const newFilename = await replaceWithLatest(server, contentDir, row);
+                    const ownNames = new Set(rows.filter(r => r.projectId === row.projectId).map(r => r.filename));
+                    const newFilename = await replaceWithLatest(server, contentDir, row,
+                        name => ownNames.has(name) || placedNames.has(name));
+                    placedNames.add(newFilename);
                     updated.push({
                         filename: row.filename,
                         newFilename,
@@ -382,7 +410,7 @@ async function updateContent(server, { filenames } = {}) {
         const byFilename = (a, b) => a.filename.localeCompare(b.filename);
         return { updated: updated.sort(byFilename), installed, skipped: skipped.sort(byFilename) };
     } finally {
-        busyServers.delete(server.id);
+        releaseContent(server.id);
     }
 }
 

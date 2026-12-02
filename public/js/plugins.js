@@ -206,10 +206,11 @@
         // installing a file that is already there still answers 409.
         var data = (res.ok && res.data) || {};
         mrState = { projects: data.projects || {}, updates: data.updates || {} };
+        // From the per-file list rather than `updates`, which is keyed by
+        // project: two copies of one mod are two rows, and each needs a button.
         updatesByFilename = {};
-        Object.keys(mrState.updates).forEach(function (projectId) {
-            var info = mrState.updates[projectId];
-            updatesByFilename[info.filename] = info;
+        (data.files || []).forEach(function (info) {
+            if (info.updateAvailable) updatesByFilename[info.filename] = info;
         });
         applyUpdateButtons();
         mrStateListeners.forEach(function (fn) { fn(); });
