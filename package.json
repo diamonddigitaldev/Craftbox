@@ -31,27 +31,27 @@
     "dependencies": {
         "archiver": "^8.0.0",
         "bcrypt": "^6.0.0",
-        "better-sqlite3": "^13.0.3",
-        "bootstrap": "^5.3.8",
+        "better-sqlite3": "^13.2.0",
+        "bootstrap": "^5.3.9",
         "chart.js": "^4.6.2",
-        "content-disposition": "^3.0.0",
-        "ejs": "^7.0.1",
+        "content-disposition": "^3.1.0",
+        "ejs": "^7.0.2",
         "express": "^5.3.0",
         "express-rate-limit": "^8.7.5",
         "express-session": "^1.19.0",
         "material-icons": "^1.13.14",
         "multer": "^2.5.0",
-        "node-stream-zip": "^1.16.0",
+        "node-stream-zip": "^1.17.0",
         "passport": "^0.7.0",
         "passport-local": "^1.0.0",
         "quick.db": "^9.1.7",
-        "sharp": "^0.35.5",
+        "sharp": "^0.35.6",
         "uuid": "^14.0.3",
         "ws": "^8.23.1"
     },
     "allowScripts": {
         "bcrypt@6.0.0": true,
-        "better-sqlite3@13.0.3": true,
-        "sharp@0.35.5": true
+        "better-sqlite3@13.2.0": true,
+        "sharp@0.35.6": true
     }
 }
