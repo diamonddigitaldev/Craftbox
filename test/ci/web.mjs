@@ -12,7 +12,7 @@
 
 import {
     BASE_URL, CONTAINER, CI_USER, waitForPanel, createSession, apiClient, provisionServer, panelPages,
-    containerExec, makeModJar, zipEntries, createRunner, assert, assertStatus
+    containerExec, makeModJar, zipEntries, upgradeStatus, createRunner, assert, assertStatus
 } from './lib.mjs';
 
 const PROVISION_TIMEOUT = 10 * 60_000;
@@ -238,6 +238,32 @@ await run.step('signing out needs the token, then ends the session', async () =>
     assert(res.status === 302 && res.location === '/login', `${res.status} → ${res.location}`);
     assert((await second.get('/dashboard')).location === '/login', 'still signed in after logout');
     assertStatus(await second.api('GET', '/servers'), 401, 'API after logout');
+});
+await run.step('changing the password signs out every other session, the socket included', async () => {
+    const changer = createSession();
+    await changer.get('/login');
+    assertStatus(await changer.post('/login', CI_USER), 302, 'second sign-in');
+    assert((await session.get('/dashboard')).status === 200, 'the first session works before the change');
+
+    const newPassword = 'ci-changed-password-456';
+    await changer.get('/account');
+    const change = await changer.post('/account', { currentPassword: CI_USER.password, newPassword, confirmNewPassword: newPassword });
+    assert(change.status === 302 && change.location === '/login', `change: ${change.status} → ${change.location}`);
+
+    assert((await session.get('/dashboard')).location === '/login', 'the other session is still signed in');
+    assertStatus(await session.api('GET', '/servers'), 401, 'the other session on the API');
+    assert(await upgradeStatus('/', { cookie: session.cookie }) === 401, 'the other session can still open the socket');
+
+    // Back to the usual password, then sign the first session in again for
+    // the steps below
+    const back = createSession();
+    await back.get('/login');
+    assertStatus(await back.post('/login', { username: CI_USER.username, password: newPassword }), 302, 'sign-in with the new password');
+    await back.get('/account');
+    assertStatus(await back.post('/account', { currentPassword: newPassword, newPassword: CI_USER.password, confirmNewPassword: CI_USER.password }), 302, 'change back');
+    await session.get('/login');
+    const again = await session.post('/login', CI_USER);
+    assert(again.status === 302 && again.location === '/dashboard', `signing in again: ${again.status} → ${again.location}`);
 });
 if (CONTAINER) {
     await run.step('an expired session is signed out, and its forms go to sign in', async () => {

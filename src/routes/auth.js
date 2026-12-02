@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
 const { usersDb, configDb, apiKeysDb } = require('../db');
-const { passport, hashPassword, comparePassword, findUserByUsername } = require('../auth');
+const { passport, hashPassword, comparePassword, findUserByUsername, markSignedIn } = require('../auth');
 const { loginLimiter } = require('../security');
 const ensureAuth = require('../middleware/ensureAuth');
 const { log } = require('../utils/log');
@@ -76,6 +76,7 @@ router.post('/setup', async (req, res, next) => {
         // Auto-login after setup
         req.login(user, (err) => {
             if (err) return next(err);
+            markSignedIn(req.session);
             res.redirect('/dashboard');
         });
     } catch (err) {
@@ -118,6 +119,7 @@ router.post('/login', loginLimiter, (req, res, next) => {
 
         req.login(user, (err) => {
             if (err) return next(err);
+            markSignedIn(req.session);
             // Tells loginLimiter not to count this attempt
             res.locals.loginSucceeded = true;
             res.redirect(safeReturn);
@@ -240,6 +242,8 @@ router.post('/account', ensureAuth, async (req, res) => {
         }
         if (hasPasswordChange) {
             user.passwordHash = await hashPassword(newPassword);
+            // Signs out every session, this one included (see sessionStillValid)
+            user.passwordChangedAt = new Date().toISOString();
             log('info', `User "${user.username}" changed their password.`);
         }
 

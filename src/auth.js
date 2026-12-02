@@ -73,10 +73,27 @@ passport.serializeUser((user, done) => {
     done(null, user.id);
 });
 
-passport.deserializeUser(async (id, done) => {
+// A session belongs to a sign-in, and a password change ends every sign-in
+// made before it: a session or cookie someone else holds stops working the
+// moment the password is changed, not when it next idles out. Sessions record
+// when they signed in (markSignedIn); one older than the last password change,
+// or one from before sign-in times were recorded once the password has since
+// changed, no longer counts.
+function markSignedIn(session) {
+    if (session) session.signedInAt = Date.now();
+}
+
+function sessionStillValid(session, user) {
+    if (!user) return false;
+    if (!user.passwordChangedAt) return true;
+    const signedInAt = Number(session?.signedInAt) || 0;
+    return signedInAt >= Date.parse(user.passwordChangedAt);
+}
+
+passport.deserializeUser(async (req, id, done) => {
     try {
         const user = await findUserById(id);
-        done(null, user || false);
+        done(null, user && sessionStillValid(req.session, user) ? user : false);
     } catch (err) {
         done(err);
     }
@@ -86,6 +103,8 @@ module.exports = {
     passport,
     findUserByUsername,
     findUserById,
+    markSignedIn,
+    sessionStillValid,
     hashPassword,
     comparePassword
 };

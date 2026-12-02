@@ -1,5 +1,6 @@
 const WebSocket = require('ws');
 const { log } = require('./utils/log');
+const { findUserById, sessionStillValid } = require('./auth');
 
 /**
  * Initialize WebSocket server on the given HTTP server.
@@ -43,9 +44,17 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
             end: () => {}
         };
 
-        sessionMiddleware(request, res, () => {
+        sessionMiddleware(request, res, async () => {
             const userId = request.session?.passport?.user;
-            if (!userId) {
+            // The session is read here directly rather than through Passport,
+            // so check its user still exists and it predates no password change.
+            let user = null;
+            try {
+                user = userId ? await findUserById(userId) : null;
+            } catch (err) {
+                log('error', `WebSocket session check failed: ${err.message}`);
+            }
+            if (!user || !sessionStillValid(request.session, user)) {
                 log('warn', 'WebSocket connection rejected: not authenticated.');
                 socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
                 socket.destroy();
