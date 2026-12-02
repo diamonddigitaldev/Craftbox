@@ -113,8 +113,9 @@ router.post('/login', loginLimiter, (req, res, next) => {
         const returnTo = req.session.returnTo;
         delete req.session.returnTo;
 
-        // Prevent open redirect — only allow relative paths, block protocol-relative URLs
-        const safeReturn = (returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//'))
+        // Prevent open redirect — only allow relative paths, block protocol-relative
+        // URLs, including "/\host", which browsers read as "//host"
+        const safeReturn = (typeof returnTo === 'string' && /^\/(?![/\\])/.test(returnTo))
             ? returnTo : '/dashboard';
 
         req.login(user, (err) => {
