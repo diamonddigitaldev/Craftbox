@@ -222,8 +222,10 @@ async function openPage(cdp) {
             })()`);
             await send('Input.insertText', { text });
         },
+        // Insert text at the cursor, over anything selected
+        insert: (text) => send('Input.insertText', { text }),
         async press(key) {
-            const codes = { Enter: 13 };
+            const codes = { Enter: 13, ArrowUp: 38, ArrowDown: 40 };
             const base = { key, code: key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key] };
             await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: key === 'Enter' ? '\r' : undefined });
             await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });

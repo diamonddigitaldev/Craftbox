@@ -2,8 +2,8 @@
 // Every page must load without an uncaught exception, a console error, a CSP
 // violation, a failed request or an error toast; then the main flows are
 // driven through the real UI: signing in, creating a server from the create
-// page, starting it and sending a console command, and saving a file,
-// Properties (plainly and with a restore-point backup) and Settings.
+// page, starting it, sending console commands and recalling them, and saving
+// a file, Properties (plainly and with a restore-point backup) and Settings.
 //
 //   CRAFTBOX_URL=http://localhost:6464 node test/ci/browser.mjs
 //
@@ -138,7 +138,7 @@ if (signedIn && vanilla && fabric) {
     });
 
     if (created) {
-        await run.step('starts it from its page and runs a console command', async () => {
+        await run.step('starts it from its page, runs console commands and recalls them', async () => {
             await page.goto(`/servers/${created}`);
             await withUpstream(['mojang'], async () => {
                 await page.waitFor(`!document.querySelector('[data-action="start"]').disabled`, { what: 'Start to enable' });
@@ -152,6 +152,35 @@ if (signedIn && vanilla && fabric) {
             await page.waitFor(`/There are \\d+ (of a max of \\d+ )?players online/i.test(document.getElementById('console-output').textContent)`,
                 { what: 'the reply to "list"' });
             assert(await page.eval(`document.getElementById('console-input').value`) === '', 'the input kept the command');
+
+            // Up and down, as in a terminal
+            const recalls = async (key, want) => {
+                await page.press(key);
+                const got = await page.eval(`document.getElementById('console-input').value`);
+                assert(got === want, `${key} gave "${got}", not "${want}"`);
+            };
+            await page.type('#console-input', 'whitelist ci');
+            await page.press('Enter');
+            await page.type('#console-input', 'say dra');
+            await recalls('ArrowUp', 'whitelist ci');
+            await recalls('ArrowUp', 'list');
+            await recalls('ArrowUp', 'list');
+            await recalls('ArrowDown', 'whitelist ci');
+            await recalls('ArrowDown', 'say dra');
+            await recalls('ArrowDown', 'say dra');
+            // A recalled command can be edited and sent, after a reload too
+            await page.goto(`/servers/${created}`);
+            await page.waitFor(`!document.getElementById('console-input').disabled`, { what: 'the console input after a reload' });
+            await page.eval(`document.getElementById('console-input').focus()`);
+            await recalls('ArrowUp', 'whitelist ci');
+            assert(await page.eval(`!document.getElementById('console-send').disabled`), 'Send is disabled on a recalled command');
+            await page.eval(`document.getElementById('console-input').setSelectionRange(0, 12)`);
+            await page.insert('say recalled and edited');
+            await page.press('Enter');
+            await page.waitFor(`/\\[Server\\] recalled and edited/.test(document.getElementById('console-output').textContent)`,
+                { what: 'the edited command to run' });
+            await recalls('ArrowUp', 'say recalled and edited');
+
             await page.click('[data-action="stop"]');
             await waitForState(api, created, ['stopped'], { timeoutMs: 120_000, label: 'created' });
             await page.waitFor(`!document.querySelector('[data-action="start"]').disabled`, { what: 'Start to enable after stopping' });
