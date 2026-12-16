@@ -6,6 +6,7 @@ const { passport, hashPassword, comparePassword, findUserByUsername, markSignedI
 const { loginLimiter } = require('../security');
 const ensureAuth = require('../middleware/ensureAuth');
 const { log } = require('../utils/log');
+const { isLocalUrl } = require('../utils/localUrl');
 
 // GET /setup — Show setup wizard (only if setup not complete)
 router.get('/setup', async (req, res) => {
@@ -113,10 +114,8 @@ router.post('/login', loginLimiter, (req, res, next) => {
         const returnTo = req.session.returnTo;
         delete req.session.returnTo;
 
-        // Prevent open redirect — only allow relative paths, block protocol-relative
-        // URLs, including "/\host", which browsers read as "//host"
-        const safeReturn = (typeof returnTo === 'string' && /^\/(?![/\\])/.test(returnTo))
-            ? returnTo : '/dashboard';
+        // Prevent open redirect: only ever back to a page of this panel
+        const safeReturn = isLocalUrl(returnTo) ? returnTo : '/dashboard';
 
         req.login(user, (err) => {
             if (err) return next(err);
