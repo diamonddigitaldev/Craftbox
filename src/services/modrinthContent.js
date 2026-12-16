@@ -15,6 +15,7 @@ const { DISABLED_SUFFIX, listModFiles, renameModEnv } = require('../utils/modEnv
 const { downloadToFile } = require('../utils/httpDownload');
 const { log } = require('../utils/log');
 const { claimContent, releaseContent } = require('../utils/contentLock');
+const { preferredVersion, preferredUpdate } = require('../utils/modrinthVersions');
 
 // Craftbox server type -> Modrinth loader facets. Plugin platforms accept
 // their upstream families (a Bukkit/Spigot plugin runs fine on Paper).
@@ -120,18 +121,19 @@ async function installedProjectIds(server) {
  * per listed mod (a jar and its `.disabled` twin are one), for the ones
  * Modrinth knows:
  *   { filename, onDiskName, disabled, hash, projectId, version, latest, updateAvailable }
- * `version` is the installed Modrinth version, `latest` the newest version of
- * the same project for the server's loader and Minecraft version, or null
- * when there is none. Disabled jars count: a modpack's client-only mods land
- * disabled and still want updating.
+ * `version` is the installed Modrinth version, `latest` the one to have for
+ * the server's loader and Minecraft version (the newest release, or a beta or
+ * alpha as preferredUpdate has it), or null when there is none. Disabled jars
+ * count: a modpack's client-only mods land disabled and still want updating.
  */
 async function scanInstalled(server) {
     const entries = await hashContent(server);
     if (entries.length === 0) return [];
     const hashes = uniqueHashes(entries);
     const compat = compatibilityFor(server);
-    const [current, latest] = await Promise.all([
+    const [current, releases, latest] = await Promise.all([
         modrinth.getVersionsByHashes(hashes, 'sha512'),
+        modrinth.getLatestVersionsByHashes(hashes, 'sha512', { ...compat, versionTypes: ['release'] }),
         modrinth.getLatestVersionsByHashes(hashes, 'sha512', compat)
     ]);
 
@@ -139,7 +141,7 @@ async function scanInstalled(server) {
     for (const { hash, file } of entries) {
         const version = current && current[hash];
         if (!version || !version.project_id) continue;
-        let newest = (latest && latest[hash]) || null;
+        let newest = preferredUpdate(version, releases?.[hash], latest?.[hash]);
         if (newest && newest.project_id !== version.project_id) newest = null;
         // Newest for this server, so it is the update unless it is the file
         // already installed — or an older release than one that already runs
@@ -200,9 +202,9 @@ async function installProject(ctx, pid, wantedVersionId, depth) {
     if (depth === 0 && wantedVersionId) {
         version = (versions || []).find(v => v.id === wantedVersionId);
     } else {
-        // Deps: prefer the pinned version when compatible, else newest compatible
+        // Deps: prefer the pinned version when compatible
         version = (wantedVersionId && (versions || []).find(v => v.id === wantedVersionId))
-            || (versions || [])[0];
+            || preferredVersion(versions);
     }
     if (!version) {
         if (depth === 0) {
@@ -320,9 +322,8 @@ async function replaceWithLatest(server, contentDir, row, isOwnName) {
 }
 
 /**
- * Update the server's Modrinth mods or plugins to the newest version each has
- * for its loader and Minecraft version, installing any new required
- * dependency. `filenames` limits it to those listed files (as GET /plugins
+ * Update the server's Modrinth mods or plugins to the `latest` scanInstalled
+ * finds for each, installing any new required dependency. `filenames` limits it to those listed files (as GET /plugins
  * names them); omitted, everything with an update is updated.
  *
  * Returns { updated: [{filename, newFilename, projectId, fromVersion, toVersion}],

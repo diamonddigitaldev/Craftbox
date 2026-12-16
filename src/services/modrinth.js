@@ -229,13 +229,15 @@ async function getVersionsByHashes(hashes, algorithm) {
  * Modrinth at all) is absent from the map. Not cached, as above.
  * @param {string[]} hashes - hex digests
  * @param {'sha512'|'sha1'} algorithm
- * @param {{loaders?: string[], gameVersions?: string[]}} filters
+ * @param {{loaders?: string[], gameVersions?: string[], versionTypes?: string[]}} filters -
+ *   versionTypes: any of 'release', 'beta' and 'alpha'; all three when omitted
  */
-async function getLatestVersionsByHashes(hashes, algorithm, { loaders, gameVersions } = {}) {
+async function getLatestVersionsByHashes(hashes, algorithm, { loaders, gameVersions, versionTypes } = {}) {
     if (!hashes.length) return {};
     const body = { hashes, algorithm };
     if (Array.isArray(loaders) && loaders.length) body.loaders = loaders;
     if (Array.isArray(gameVersions) && gameVersions.length) body.game_versions = gameVersions;
+    if (Array.isArray(versionTypes) && versionTypes.length) body.version_types = versionTypes;
     return mrRequest('/version_files/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
