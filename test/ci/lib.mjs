@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 export const BASE_URL = (process.env.CRAFTBOX_URL || 'http://localhost:6464').replace(/\/$/, '');
 const API = `${BASE_URL}/api/v1`;
@@ -474,6 +474,12 @@ export const CONTAINER = process.env.CRAFTBOX_CONTAINER || null;
 
 export function docker(args) {
     return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+// Everything the panel has logged: warnings and errors go to stderr
+export function containerLog() {
+    const { stdout, stderr } = spawnSync('docker', ['logs', CONTAINER], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return stdout + stderr;
 }
 
 // Run a command in the container as the panel's own user, from /app, so a

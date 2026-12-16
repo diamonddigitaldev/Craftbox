@@ -8,11 +8,12 @@
 //   CRAFTBOX_URL=http://localhost:6464 CRAFTBOX_CONTAINER=craftbox node test/ci/web.mjs
 //
 // CRAFTBOX_CONTAINER is optional; without it the session-expiry check, which
-// ages the session in the container's database, is skipped.
+// ages the session in the container's database, and the X-Forwarded-For
+// check, which reads the container's log, are skipped.
 
 import {
     BASE_URL, CONTAINER, CI_USER, waitForPanel, createSession, apiClient, provisionServer, panelPages,
-    containerExec, makeModJar, zipEntries, upgradeStatus, createRunner, assert, assertStatus
+    containerExec, containerLog, makeModJar, zipEntries, upgradeStatus, createRunner, assert, assertStatus
 } from './lib.mjs';
 
 const PROVISION_TIMEOUT = 10 * 60_000;
@@ -289,6 +290,23 @@ if (CONTAINER) {
     });
 } else {
     run.skip('an expired session is signed out, and its forms go to sign in', 'CRAFTBOX_CONTAINER not set');
+}
+
+console.log('Behind a proxy');
+if (CONTAINER) {
+    await run.step('warns once of an X-Forwarded-For nothing trusts', async () => {
+        const address = '203.0.113.7';
+        for (const path of ['/login', `/status/${UNKNOWN_ID}/mods`, `/status/${UNKNOWN_ID}/mods`]) {
+            const res = await fetch(BASE_URL + path, { headers: { 'x-forwarded-for': address } });
+            await res.arrayBuffer();
+        }
+        const log = containerLog();
+        const lines = log.split('\n').filter((line) => /X-Forwarded-For/i.test(line));
+        assert(lines.length === 1 && /\[WARN\].*TRUST_PROXY=1/.test(lines[0]), `logged:\n${lines.join('\n')}`);
+        assert(!log.includes(address), 'the address is in the log');
+    });
+} else {
+    run.skip('warns once of an X-Forwarded-For nothing trusts', 'CRAFTBOX_CONTAINER not set');
 }
 
 console.log('Status pages');

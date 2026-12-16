@@ -13,6 +13,7 @@ const { initDb, configDb, sessionsDb, statsDb, markAllServersStopped } = require
 const QuickDBStore = require('./sessionStore');
 const { passport } = require('./auth');
 const { securityHeaders, csrfToken, csrfValidate } = require('./security');
+const forwardedForWarning = require('./middleware/forwardedForWarning');
 const serverStateMeta = require('./utils/serverStateMeta');
 const { initWebSocket } = require('./websocket');
 const ServerManager = require('./mc/ServerManager');
@@ -118,6 +119,8 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         app.set('statsCollector', statsCollector);
 
         // ── 5. Middleware stack ──
+
+        app.use(forwardedForWarning(TRUST_PROXY));
 
         // Security headers
         app.use(securityHeaders);

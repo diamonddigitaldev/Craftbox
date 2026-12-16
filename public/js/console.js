@@ -268,6 +268,48 @@
         }
     }
 
+    // ── Command history ──
+    // Up and down step through the commands sent to this server, as in a
+    // terminal. Kept in sessionStorage, so it lasts until the tab closes.
+    const HISTORY_KEY = `craftbox.consoleHistory.${serverId}`;
+    const HISTORY_MAX = 100;
+    let commandHistory = loadCommandHistory();
+    let historyIndex = commandHistory.length; // one past the end: the line being typed
+    let historyDraft = '';
+
+    function loadCommandHistory() {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(HISTORY_KEY));
+            return Array.isArray(saved) ? saved.filter((l) => typeof l === 'string').slice(-HISTORY_MAX) : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function rememberCommand(line) {
+        if (commandHistory[commandHistory.length - 1] !== line) {
+            commandHistory = [...commandHistory, line].slice(-HISTORY_MAX);
+            try { sessionStorage.setItem(HISTORY_KEY, JSON.stringify(commandHistory)); } catch { /* storage full or blocked */ }
+        }
+        historyIndex = commandHistory.length;
+        historyDraft = '';
+    }
+
+    function stepHistory(step) {
+        const index = historyIndex + step;
+        if (index < 0 || index > commandHistory.length) return;
+        // Leaving the line being typed: keep it, for the way back down
+        if (historyIndex === commandHistory.length) historyDraft = input.value;
+        historyIndex = index;
+        input.value = index === commandHistory.length ? historyDraft : commandHistory[index];
+        input.setSelectionRange(input.value.length, input.value.length);
+        updateSendButton();
+    }
+
+    function updateSendButton() {
+        if (sendBtn) sendBtn.disabled = currentState !== 'running' || !input.value.trim();
+    }
+
     function sendCommand() {
         if (!input || !ws || ws.readyState !== WebSocket.OPEN) return;
 
@@ -276,6 +318,7 @@
         if (currentState !== 'running') return;
 
         ws.send(JSON.stringify({ type: 'command', serverId, line }));
+        rememberCommand(line);
         input.value = '';
         if (sendBtn) sendBtn.disabled = true;
         input.focus();
@@ -288,17 +331,18 @@
     });
 
     // Toggle send button based on input content
-    input.addEventListener('input', () => {
-        if (sendBtn) {
-            sendBtn.disabled = currentState !== 'running' || !input.value.trim();
-        }
-    });
+    input.addEventListener('input', updateSendButton);
 
     // Command input
     input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
             sendCommand();
+        } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown')
+            && !e.isComposing && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            // Otherwise the browser moves the cursor to the start or end
+            e.preventDefault();
+            stepHistory(e.key === 'ArrowUp' ? -1 : 1);
         }
     });
 

@@ -37,6 +37,18 @@ async function modrinth(method, path, body) {
         return res;
     });
 }
+// The newest Minecraft version that both Craftbox's `type` and the project
+// have: a mod can take weeks to catch up with a new Minecraft release
+async function newestSupported(type, project) {
+    const ids = (await api('GET', `/versions?type=${type}`)).body.versions.map((v) => v.id);
+    const versions = (await modrinth('GET', `/modrinth/projects/${project}/versions?loader=${type}`)).body.versions;
+    const supported = new Set(versions.flatMap((v) => v.gameVersions));
+    const newest = ids.find((id) => supported.has(id));
+    assert(newest, `no Minecraft version with both ${type} and ${project}`);
+    return newest;
+}
+// What Craftbox should pick from a list of versions, newest first
+const preferred = (versions) => versions.find((v) => v.versionType === 'release') || versions[0];
 async function startAndStop(id, label) {
     await withUpstream(['mojang'], async () => {
         assertStatus(await api('POST', `/servers/${id}/start`), 200, 'start');
@@ -59,9 +71,10 @@ await run.step('searches modpacks, mods and plugins', async () => {
 await run.step('looks up a project and only the versions asked for', async () => {
     const project = (await modrinth('GET', '/modrinth/projects/lithium')).body?.project;
     assert(project?.slug === 'lithium' && project.projectType === 'mod', JSON.stringify(project));
-    const mc = (await api('GET', '/versions?type=fabric')).body.latest;
+    const mc = await newestSupported('fabric', 'lithium');
     const versions = (await modrinth('GET', `/modrinth/projects/lithium/versions?loader=fabric&gameVersion=${mc}`)).body.versions;
     assert(versions.length > 0, `no Lithium for Fabric ${mc}`);
+    assert(versions.every((v) => ['release', 'beta', 'alpha'].includes(v.versionType)), `types: ${versions.map((v) => v.versionType).join(', ')}`);
     const off = versions.filter((v) => !v.loaders.includes('fabric') || !v.gameVersions.includes(mc));
     assert(off.length === 0, `versions outside the filter: ${off.map((v) => v.versionNumber).join(', ')}`);
     assertStatus(await modrinth('GET', '/modrinth/projects/no-such-project-ci-0000'), 404, 'an unknown project');
@@ -69,8 +82,9 @@ await run.step('looks up a project and only the versions asked for', async () =>
 
 console.log('Installs');
 await run.step('installs a mod with its required dependency, and starts with them', async () => {
+    const version = await newestSupported('fabric', 'appleskin');
     const server = await provisionServer(api, {
-        name: 'CI Modrinth Fabric', serverType: 'fabric', version: 'latest', port: 25565, memory: 2048, eula: true
+        name: 'CI Modrinth Fabric', serverType: 'fabric', version, port: 25565, memory: 2048, eula: true
     }, { timeoutMs: PROVISION_TIMEOUT, label: 'fabric' });
     const res = await modrinth('POST', `/servers/${server.id}/modrinth-install`, { projectId: 'appleskin' });
     assert(res.status === 200, `install: ${res.status} ${res.text}`);
@@ -84,8 +98,9 @@ await run.step('installs a mod with its required dependency, and starts with the
     assert(/appleskin/i.test(log) && /fabric-api|fabric api/i.test(log), 'the mods weren\'t loaded');
 });
 await run.step('installs a plugin into a Paper server', async () => {
+    const version = await newestSupported('paper', 'luckperms');
     const server = await provisionServer(api, {
-        name: 'CI Modrinth Paper', serverType: 'paper', version: 'latest', port: 25566, memory: 2048, eula: true
+        name: 'CI Modrinth Paper', serverType: 'paper', version, port: 25566, memory: 2048, eula: true
     }, { timeoutMs: PROVISION_TIMEOUT, label: 'paper' });
     const res = await modrinth('POST', `/servers/${server.id}/modrinth-install`, { projectId: 'luckperms' });
     assert(res.status === 200 && res.body.installed.length === 1, `install: ${res.status} ${res.text}`);
@@ -142,7 +157,7 @@ await run.step('a version upgrade updates the mods for the new version', async (
         assertStatus(await api('POST', `/servers/${updates.id}/plugins/delete`, { filename: f.name }), 200, 'delete');
     }
     const fapi = await installOldest(updates.id, 'fabric-api');
-    const mc = (await api('GET', '/versions?type=fabric')).body.latest;
+    const mc = await newestSupported('fabric', 'fabric-api');
     const socket = await openSocket({ cookie: panel.session.cookie });
     socket.send({ type: 'subscribe', serverId: updates.id });
     const since = socket.mark();
@@ -155,8 +170,8 @@ await run.step('a version upgrade updates the mods for the new version', async (
     assert(done.status === 'complete' && done.payload.version === mc, JSON.stringify(done));
     const updated = done.payload.contentUpdate?.updated || [];
     assert(updated.length === 1 && updated[0].filename === fapi.filename, `contentUpdate: ${JSON.stringify(done.payload.contentUpdate)}`);
-    const latest = (await modrinth('GET', `/modrinth/projects/fabric-api/versions?loader=fabric&gameVersion=${mc}`)).body.versions[0];
-    assert(updated[0].toVersion === latest.versionNumber, `${updated[0].toVersion}, newest for ${mc} is ${latest.versionNumber}`);
+    const latest = preferred((await modrinth('GET', `/modrinth/projects/fabric-api/versions?loader=fabric&gameVersion=${mc}`)).body.versions);
+    assert(updated[0].toVersion === latest.versionNumber, `${updated[0].toVersion}, expected for ${mc} is ${latest.versionNumber}`);
     const names = (await modFiles(updates.id)).map((f) => f.name);
     assert(names.length === 1 && names[0] === updated[0].newFilename, names.join(', '));
 });

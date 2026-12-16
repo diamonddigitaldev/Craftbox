@@ -54,6 +54,7 @@ function mapVersion(v) {
         id: v.id,
         name: v.name,
         versionNumber: v.version_number,
+        versionType: v.version_type,
         gameVersions: v.game_versions || [],
         loaders: v.loaders || [],
         datePublished: v.date_published,

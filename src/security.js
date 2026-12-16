@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 
 // Security headers middleware (OWASP compliant)
 function securityHeaders(req, res, next) {
@@ -99,6 +99,8 @@ const loginLimiter = rateLimit({
     requestWasSuccessful: (_req, res) => res.locals.loginSucceeded === true,
     standardHeaders: true,
     legacyHeaders: false,
+    // forwardedForWarning says this in the panel's own log
+    validate: { xForwardedForHeader: false },
     handler: (_req, res) => {
         res.status(429).render('errors/429', {
             title: 'Too Many Requests',
