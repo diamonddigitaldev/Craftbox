@@ -1,13 +1,13 @@
 # ---------------------------------------------------------------------------
 # Stage 1: builder — compiles better-sqlite3 (and any other native modules)
 # ---------------------------------------------------------------------------
-FROM ubuntu:24.04 AS builder
+FROM ubuntu:26.04 AS builder
 
 # node-gyp toolchain: python3 + make + g++. None of this reaches the final image.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         ca-certificates curl gnupg python3 make g++ && \
-    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
+    curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
@@ -34,7 +34,11 @@ RUN node -e "const db=new (require('better-sqlite3'))(':memory:'); db.exec('crea
 # ---------------------------------------------------------------------------
 # Stage 2: runtime — no compiler, no python, no source headers
 # ---------------------------------------------------------------------------
-FROM ubuntu:24.04
+FROM ubuntu:26.04
+
+# Non-root user. The id is fixed, and taken before a package below can claim
+# it, so that files on a bind mount keep the same owner between releases.
+RUN groupadd -r -g 996 craftbox && useradd -r -u 996 -g craftbox craftbox
 
 # Install multiple Java versions (Adoptium Temurin JREs) + Node.js
 RUN apt-get update && \
@@ -43,7 +47,7 @@ RUN apt-get update && \
     # Add Adoptium repository for Temurin JREs
     curl -fsSL https://packages.adoptium.net/artifactory/api/gpg/key/public | \
     gpg --dearmor -o /usr/share/keyrings/adoptium.gpg && \
-    echo "deb [signed-by=/usr/share/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb noble main" \
+    echo "deb [signed-by=/usr/share/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb resolute main" \
     > /etc/apt/sources.list.d/adoptium.list && \
     apt-get update && \
     # Java 8  — MC 1.7-1.16
@@ -54,15 +58,12 @@ RUN apt-get update && \
     apt-get install -y temurin-21-jre && \
     # Java 25 — latest, default fallback
     apt-get install -y temurin-25-jre && \
-    # Node.js 24.x — must match the builder stage (native module ABI)
-    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
+    # Node.js 26.x — must match the builder stage (native module ABI)
+    curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     # gosu for the privilege drop, tini as PID 1 for signal handling
     apt-get install -y --no-install-recommends gosu tini && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
-
-# Non-root user, created before any COPY so the layer stays cached
-RUN groupadd -r craftbox && useradd -r -g craftbox craftbox
 
 # A UTF-8 locale, or the JVM names files in ASCII and a non-ASCII mod or world
 # name crashes the server on start (server.js defaults this too; set here so
