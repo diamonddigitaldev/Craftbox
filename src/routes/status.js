@@ -1,5 +1,5 @@
 const express = require('express');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
@@ -161,6 +161,8 @@ const modsDownloadLimiter = rateLimit({
     max: 20,
     standardHeaders: true,
     legacyHeaders: false,
+    // forwardedForWarning says this in the panel's own log
+    validate: { xForwardedForHeader: false },
     handler: (req, res) => refuseModsDownload(req, res, 'Too many downloads. Try again later.')
 });
 
