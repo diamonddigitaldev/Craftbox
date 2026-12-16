@@ -1,6 +1,6 @@
 const ServerProcess = require('./ServerProcess');
 const { serversDb } = require('../db');
-const { canPerformAction, canTransition } = require('./stateMachine');
+const { STATES, canPerformAction, canTransition } = require('./stateMachine');
 const { syncServerConfig } = require('./syncServerConfig');
 const { log } = require('../utils/log');
 const { addressesOverlap, serverIpOf } = require('../utils/portClash');
@@ -45,7 +45,11 @@ class ServerManager {
     async getOrCreateProcess(serverId) {
         let proc = this.processes.get(serverId);
         if (proc) return proc;
-        const config = await syncServerConfig(serverId);
+        // While a server is being set up its files are still arriving: a copy
+        // has the original's server.properties for a moment, and syncing from
+        // that would give it the original's port.
+        const server = await serversDb.get(`server_${serverId}`);
+        const config = server?.state === STATES.PROVISIONING ? server : await syncServerConfig(serverId);
         if (!config) return null;
         proc = new ServerProcess(config);
         this.processes.set(serverId, proc);
