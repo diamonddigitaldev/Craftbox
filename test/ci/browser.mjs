@@ -74,6 +74,23 @@ if (signedIn && vanilla && fabric) {
         }
         assert(failures.length === 0, failures.join('\n'));
     });
+    await run.step('leaves icons out of selected text', async () => {
+        await page.goto('/dashboard');
+        const { icons, names, selected } = await page.eval(`(() => {
+            const all = [...document.querySelectorAll('.material-icons-outlined, img')];
+            getSelection().selectAllChildren(document.body);
+            return {
+                icons: all.filter((el) => getComputedStyle(el).userSelect !== 'none').map((el) => el.outerHTML),
+                names: [...new Set(all.map((el) => el.textContent.trim()).filter((name) => name.includes('_')))],
+                selected: getSelection().toString()
+            };
+        })()`);
+        assert(icons.length === 0, `selectable: ${icons.join(', ')}`);
+        assert(names.length > 0, 'no icon to look for on the dashboard');
+        const copied = names.filter((name) => selected.includes(name));
+        assert(copied.length === 0, `copied with the text: ${copied.join(', ')}`);
+        assert(selected.includes('CI Browser Fabric'), 'the text around the icons can\'t be selected');
+    });
 
     console.log('Flows');
     await run.step('warns beside a port field when another server uses the port', async () => {
