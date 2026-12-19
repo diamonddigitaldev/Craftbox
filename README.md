@@ -21,47 +21,47 @@
 
 **Craftbox** is a modern self-hosted platform for managing Minecraft servers with built-in mod support.
 
-A common headache with Minecraft hosting is juggling Java versions, JVM flags, and potentially unsafe download pages just to get a server running.
-Craftbox was built to make **self-hosted Minecraft hosting accessible**, **manageable from anywhere**, and **friendly to both Vanilla and modded play** — whether on a home NAS, a VPS, or in Docker.
+Getting a Minecraft server running usually means juggling Java versions, JVM flags and download pages you can't be sure are safe.
+Craftbox does that for you. It runs on a home NAS, a VPS or in Docker, and handles both Vanilla and modded servers.
 
-Whether you're running a single Vanilla server or maintaining multiple modded instances, Craftbox gives you full control from your browser.
+You get full control of every server from your browser.
 
 
 ## Features
 
-- **Multi-Server Management** — Run and manage multiple Minecraft servers from a single panel, each with its own console, watchdog, and configuration.
-- **Multi-Server-Type Support** — Vanilla, Paper, Purpur, Folia, Fabric, Forge, NeoForge, and custom JAR uploads.
-- **Live Console** — Real-time server log streaming and command input via WebSocket.
-- **Server Configuration UI** — Edit `server.properties`, JVM flags, memory allocation, game mode, difficulty, and more — all from the browser.
-- **Backups** — One-click manual backups, scheduled backups with retention policies, and one-click restore.
-- **Plugin & Mod Management** — Upload, manage, search, install, and update plugins (Paper/Purpur/Folia) and mods (Fabric/Forge/NeoForge) with an intuitive interface powered by [Modrinth](https://modrinth.com/). Upgrading a server's Minecraft version can update its mods to match.
-- **Modpack Servers** — Create a ready-to-play server from any Modrinth modpack, or upload your own `.mrpack`. Craftbox installs the loader, the mods, and the pack's overrides for you.
-- **File Manager** — Browse, edit, upload, create, rename, and delete server files from the browser, with large-file streaming for logs.
-- **Jar Upgrades** — Check for and apply newer loader builds and Minecraft versions in place, with an optional restore-point backup first.
-- **Server Duplication & Templates** — Clone a server with or without world data, or save configurations as reusable templates.
-- **Server Groups** — Organize the dashboard into color-coded groups.
-- **Transferrable Servers**  — Export a Craftbox-managed server and import it into another Craftbox instance.
-- **Status & Monitoring** — Public status pages, live player tracking, resource monitoring, and event history.
-- **Crash Detection & Auto-Restart** — Watchdog detects crashes/runtime errors and optionally auto-restarts.
-- **REST API & WebSocket** — A versioned JSON API with bearer API keys and a live WebSocket feed for building your own tooling — see the [API Reference](./docs/API.md).
-- **PWA Support** — Installable as a Progressive Web App on desktop and mobile.
+- **Multi-Server Management** - Run several Minecraft servers from one panel, each with its own console, watchdog and configuration.
+- **Many Server Types** - Vanilla, Paper, Purpur, Folia, Fabric, Forge, NeoForge and custom JAR uploads.
+- **Live Console** - Server logs stream live, and you can send commands, over WebSocket.
+- **Server Configuration** - Edit `server.properties`, JVM flags, memory, game mode, difficulty and more from the browser.
+- **Backups** - Back up with one click or on a schedule with retention rules, and restore with one click.
+- **Plugin and Mod Management** - Upload, search, install and update plugins (Paper/Purpur/Folia) and mods (Fabric/Forge/NeoForge), powered by [Modrinth](https://modrinth.com/). Upgrading a server's Minecraft version can update its mods to match.
+- **Modpack Servers** - Create a ready-to-play server from any Modrinth modpack, or upload your own `.mrpack`. Craftbox installs the loader, the mods and the pack's overrides for you.
+- **File Manager** - Browse, edit, upload, create, rename and delete server files from the browser. Large logs stream instead of loading all at once.
+- **Jar Upgrades** - Apply newer loader builds and Minecraft versions in place, with an optional restore-point backup first.
+- **Server Duplication and Templates** - Clone a server with or without its world, or save a configuration as a template.
+- **Server Groups** - Sort the dashboard into color-coded groups.
+- **Transferrable Servers** - Export a Craftbox-managed server and import it into another Craftbox instance.
+- **Status and Monitoring** - Public status pages, live player tracking, resource monitoring and event history.
+- **Crash Detection and Auto-Restart** - The watchdog detects crashes and runtime errors and can restart the server.
+- **REST API and WebSocket** - A versioned JSON API with bearer API keys, and a live WebSocket feed for your own tooling. See the [API Reference](./docs/API.md).
+- **PWA Support** - Install it as a Progressive Web App on desktop and mobile.
 
 
 ## Screenshots
 
 | Feature | Screenshot |
 |---------|-----------|
-| **Dashboard** — Overview of all your servers, their status, and quick actions. | ![Dashboard](./docs/img/screenshots/dashboard.png) |
-| **Create Server** — Set up a new server with type, version, and settings. | ![Create](./docs/img/screenshots/create.png) |
-| **Console** — Real-time server logs and command input with live updates. | ![Console](./docs/img/screenshots/console.png) |
-| **Settings** — Configure basic world settings, JVM flags, auto-restart, auto-start, and other server behaviors. | ![Settings](./docs/img/screenshots/settings.png) |
-| **Server Properties** — Edit `server.properties` from the browser. | ![Properties](./docs/img/screenshots/properties.png) |
-| **Plugin & Mod Manager** — Upload and manage plugins for Paper/Purpur or mods for Fabric/Forge/NeoForge. | ![Mods](./docs/img/screenshots/mods.png) |
-| **File Manager** — Browse, edit, upload, and organize server files directly from the web panel. | ![Files](./docs/img/screenshots/files.png) |
-| **Backups** — Create, schedule, and restore backups with retention policies. | ![Backups](./docs/img/screenshots/backups.png) |
-| **Event History** — Track player joins, crashes, restarts, and other events. | ![Events](./docs/img/screenshots/events.png) |
-| **Public Status Page** — Share a read-only status page with your community. | ![Status](./docs/img/screenshots/status.png) |
-| **Server Templates** — Quickly create new servers based on existing configurations. | ![Templates](./docs/img/screenshots/templates.png) |
+| **Dashboard** - All your servers, their status and quick actions. | ![Dashboard](./docs/img/screenshots/dashboard.png) |
+| **Create Server** - Set up a new server with its type, version and settings. | ![Create](./docs/img/screenshots/create.png) |
+| **Console** - Live server logs and command input. | ![Console](./docs/img/screenshots/console.png) |
+| **Settings** - World settings, JVM flags, auto-restart, auto-start and other server behavior. | ![Settings](./docs/img/screenshots/settings.png) |
+| **Server Properties** - Edit `server.properties` from the browser. | ![Properties](./docs/img/screenshots/properties.png) |
+| **Plugin & Mod Manager** - Upload and manage plugins for Paper/Purpur or mods for Fabric/Forge/NeoForge. | ![Mods](./docs/img/screenshots/mods.png) |
+| **File Manager** - Browse, edit, upload and organize server files from the web panel. | ![Files](./docs/img/screenshots/files.png) |
+| **Backups** - Create, schedule and restore backups, with retention rules. | ![Backups](./docs/img/screenshots/backups.png) |
+| **Event History** - Player joins, crashes, restarts and other events. | ![Events](./docs/img/screenshots/events.png) |
+| **Public Status Page** - A read-only status page you can share with your community. | ![Status](./docs/img/screenshots/status.png) |
+| **Server Templates** - Create new servers from existing configurations. | ![Templates](./docs/img/screenshots/templates.png) |
 
 
 ## Getting Started
@@ -106,7 +106,7 @@ services:
     stop_grace_period: 45s
 ```
 
-> ⚠️ **Double-check your volume mapping** before starting. The `/app/data` directory inside the container holds everything — your SQLite database, server directories, and backup archives. If this is not correctly mapped to a host path, you **will** lose your configuration and servers when the container is recreated.
+> ⚠️ **Double-check your volume mapping** before starting. The `/app/data` directory inside the container holds everything: your SQLite database, server directories and backup archives. If this is not correctly mapped to a host path, you **will** lose your configuration and servers when the container is recreated.
 
 Craftbox will be available at `http://localhost:6464`. On first launch, you'll be prompted to create an admin account.
 
@@ -144,7 +144,7 @@ npm run dev
 
 ## API
 
-Craftbox exposes a JSON HTTP API (`/api/v1`) with bearer API-key authentication, a WebSocket protocol for live console and state updates, and unauthenticated public status endpoints — everything you need to build third-party integrations.
+Craftbox exposes a JSON HTTP API (`/api/v1`) with bearer API-key authentication, a WebSocket protocol for live console and state updates, and unauthenticated public status endpoints, which is all you need to build your own integrations.
 
 See the full [Craftbox API Reference](./docs/API.md).
 
