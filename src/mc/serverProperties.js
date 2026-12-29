@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { isUtf8 } = require('buffer');
 const path = require('path');
 const { firstStartProperties } = require('./worldTypes');
 const { isAtLeast } = require('../utils/mcVersion');
@@ -150,13 +151,39 @@ function writeEula(serverDir) {
     fs.writeFileSync(path.join(serverDir, 'eula.txt'), content);
 }
 
+// server.properties is UTF-8 now, but older Minecraft versions and many modpacks
+// use ISO-8859-1, the Java Properties encoding. Bytes that aren't valid UTF-8
+// are read as that, or characters such as é and § would be lost.
+function readPropertiesFile(filePath) {
+    const bytes = fs.readFileSync(filePath);
+    const encoding = isUtf8(bytes) ? 'utf8' : 'latin1';
+    return { content: bytes.toString(encoding), encoding };
+}
+
+// Write `content` in the encoding the file was read in.
+function writePropertiesFile(filePath, content, encoding) {
+    const escaped = (pattern) => content.replace(pattern,
+        c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    let bytes;
+    if (encoding === 'latin1') {
+        // ISO-8859-1 has no character past U+00FF, so those become escapes
+        bytes = Buffer.from(escaped(/[^\0-\xff]/g), 'latin1');
+        // Replacing a value can leave bytes that would be read back as UTF-8
+        // and say something else. Escapes read the same either way.
+        if (isUtf8(bytes)) bytes = Buffer.from(escaped(/[^\0-\x7f]/g), 'latin1');
+    } else {
+        bytes = Buffer.from(content, 'utf8');
+    }
+    fs.writeFileSync(filePath, bytes);
+}
+
 /**
  * Parse an existing server.properties file into a key-value object.
  */
 function parseServerProperties(serverDir) {
     const filePath = path.join(serverDir, 'server.properties');
     if (!fs.existsSync(filePath)) return {};
-    const content = fs.readFileSync(filePath, 'utf8');
+    const { content } = readPropertiesFile(filePath);
     const props = {};
     for (const line of content.split('\n')) {
         const trimmed = line.trim();
@@ -185,7 +212,7 @@ function updateServerProperties(serverDir, updates, { version } = {}) {
     const filePath = path.join(serverDir, 'server.properties');
     if (!fs.existsSync(filePath)) return;
     if (version !== undefined) updates = modeValuesFor(updates, version);
-    const content = fs.readFileSync(filePath, 'utf8');
+    const { content, encoding } = readPropertiesFile(filePath);
     const lines = content.split('\n');
     const updatedKeys = new Set();
 
@@ -212,7 +239,7 @@ function updateServerProperties(serverDir, updates, { version } = {}) {
     }
     if (trailingNewline) result.push('');
 
-    fs.writeFileSync(filePath, result.join('\n'));
+    writePropertiesFile(filePath, result.join('\n'), encoding);
 }
 
 module.exports = {

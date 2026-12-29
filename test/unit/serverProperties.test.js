@@ -234,3 +234,37 @@ test('every Properties page default is valid for its own field', () => {
     }
     assert.deepEqual(invalid, []);
 });
+
+test('a file in the older encoding keeps its characters', (t) => {
+    const dir = tempDir(t);
+    const file = path.join(dir, 'server.properties');
+    const bytes = () => fs.readFileSync(file);
+    const latin1 = (text) => Buffer.from(text, 'latin1');
+
+    fs.writeFileSync(file, latin1('#Café\nmotd=§aCafé\nmax-players=20\n'));
+    assert.equal(parseServerProperties(dir).motd, '§aCafé');
+
+    updateServerProperties(dir, { 'max-players': 30 });
+    assert.deepEqual(bytes(), latin1('#Café\nmotd=§aCafé\nmax-players=30\n'), 'only the changed value moves');
+
+    updateServerProperties(dir, { motd: 'Olé ☃' });
+    assert.deepEqual(bytes(), latin1('#Café\nmotd=Olé \\u2603\nmax-players=30\n'), 'escaped where the encoding has no such character');
+
+    writeServerProperties(dir, { maxPlayers: 40 }, { mergeExisting: true });
+    assert.equal(parseServerProperties(dir)['max-players'], '40');
+    assert.ok(bytes().includes(latin1('#Café\n')), 'filling in the defaults keeps them too');
+
+    // Without "Été", the rest would also read as UTF-8, where "É§" is "ɧ".
+    // Escapes keep the MOTD the same in every Minecraft version.
+    fs.writeFileSync(file, latin1('motd=CAFÉ§r open\nlevel-name=Été\n'));
+    updateServerProperties(dir, { 'level-name': 'world' });
+    assert.deepEqual(bytes(), latin1('motd=CAF\\u00c9\\u00a7r open\nlevel-name=world\n'));
+});
+
+test('a UTF-8 file stays UTF-8', (t) => {
+    const dir = tempDir(t);
+    write(dir, '\ufeff#Café\nmotd=§aCafé ☃\nmax-players=20\n');
+    updateServerProperties(dir, { 'max-players': 30 });
+    assert.equal(read(dir), '\ufeff#Café\nmotd=§aCafé ☃\nmax-players=30\n');
+    assert.equal(parseServerProperties(dir).motd, '§aCafé ☃');
+});
