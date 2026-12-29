@@ -98,6 +98,7 @@
             spinner.className = 'spinner-border spinner-border-sm flex-shrink-0';
 
             text = document.createElement('span');
+            text.className = 'icon-label';
             text.textContent = message;
 
             body.appendChild(spinner);

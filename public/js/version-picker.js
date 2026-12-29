@@ -167,10 +167,10 @@
             if (current.options.selectedVersion === v.id) {
                 btn.className = 'btn btn-outline-success btn-sm d-inline-flex align-items-center gap-1';
                 btn.disabled = true;
-                btn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1rem;">check</span>Selected';
+                btn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1rem;">check</span><span class="icon-label">Selected</span>';
             } else {
                 btn.className = 'btn btn-success btn-sm d-inline-flex align-items-center gap-1';
-                btn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1rem;">arrow_forward</span>Select';
+                btn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1rem;">arrow_forward</span><span class="icon-label">Select</span>';
                 btn.addEventListener('click', function () {
                     // Let the picker finish closing before handing off — the edit
                     // page opens its confirm modal from onSelect, and overlapping

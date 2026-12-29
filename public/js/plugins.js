@@ -44,7 +44,7 @@
         var iconTd = document.createElement('td');
         var icon = document.createElement('span');
         icon.className = 'material-icons-outlined text-body-secondary';
-        icon.style.fontSize = '1.2rem';
+        icon.style.fontSize = '1.25rem';
         icon.textContent = rowIcon;
         iconTd.appendChild(icon);
         tr.appendChild(iconTd);
@@ -642,7 +642,7 @@
                 if (!pendingDeleteFilename) return;
 
                 confirmDeleteBtn.disabled = true;
-                confirmDeleteBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Deleting...';
+                confirmDeleteBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Deleting...</span>';
 
                 try {
                     var res = await apiFetch('/api/v1/servers/' + serverId + '/plugins/delete', {
@@ -833,7 +833,7 @@
                 ph.className = 'modpack-icon-sm modpack-icon-placeholder';
                 var phIcon = document.createElement('span');
                 phIcon.className = 'material-icons-outlined';
-                phIcon.style.fontSize = '1.2rem';
+                phIcon.style.fontSize = '1.25rem';
                 phIcon.textContent = 'extension';
                 ph.appendChild(phIcon);
                 iconTd.appendChild(ph);
@@ -867,11 +867,14 @@
             dlTd.className = 'text-body-secondary small text-nowrap d-none d-md-table-cell';
             dlTd.style.width = '110px';
             var dlIcon = document.createElement('span');
-            dlIcon.className = 'material-icons-outlined me-1';
+            dlIcon.className = 'material-icons-outlined';
             dlIcon.style.fontSize = '1rem';
             dlIcon.textContent = 'download';
-            dlTd.appendChild(dlIcon);
-            dlTd.appendChild(document.createTextNode(mrCompactNumber(hit.downloads)));
+            var dlCount = document.createElement('span');
+            dlCount.className = 'd-flex align-items-center gap-1';
+            dlCount.appendChild(dlIcon);
+            dlCount.appendChild(iconLabel(mrCompactNumber(hit.downloads)));
+            dlTd.appendChild(dlCount);
             tr.appendChild(dlTd);
 
             var btnTd = document.createElement('td');
@@ -904,7 +907,7 @@
             btn.disabled = mode === 'installed';
             var info = mode === 'update' && mrState && mrState.updates[btn.dataset.projectId];
             btn.title = info ? 'Update to ' + info.latest.versionNumber : '';
-            btn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1rem;">' + m.icon + '</span>' + m.label;
+            btn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1rem;">' + m.icon + '</span><span class="icon-label">' + m.label + '</span>';
         }
 
         function mrMarkInstalled(btn) {
@@ -916,7 +919,7 @@
             if (!filename) return;
             btn.disabled = true;
             btn.dataset.busy = '1';
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Updating...';
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> <span class="icon-label">Updating...</span>';
             var updated = false;
             try {
                 updated = singleUpdateToast(await requestUpdate([filename]));
@@ -932,7 +935,7 @@
         async function mrInstall(btn, hit) {
             btn.disabled = true;
             btn.dataset.busy = '1';
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Installing...';
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> <span class="icon-label">Installing...</span>';
 
             var res = await apiFetch('/api/v1/servers/' + serverId + '/modrinth-install', {
                 method: 'POST',

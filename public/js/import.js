@@ -48,7 +48,7 @@
         uploading = true;
         currentUpload = new AbortController();
 
-        confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Importing...';
+        confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> <span class="icon-label">Importing...</span>';
         // Freeze the modal for the duration of the transfer — Cancel and the
         // header X stay live so the upload can still be aborted.
         setControlsLocked(modalEl, true);
@@ -289,7 +289,7 @@
             mrpackUploading = true;
             mrpackUpload = new AbortController();
             mrpackConfirmBtn.innerHTML =
-                '<span class="spinner-border spinner-border-sm" role="status"></span> Creating...';
+                '<span class="spinner-border spinner-border-sm" role="status"></span> <span class="icon-label">Creating...</span>';
             // The field values were snapshotted into `fields` below, so leaving
             // the inputs editable during the upload would silently discard edits.
             setControlsLocked(mrpackModalEl, true);

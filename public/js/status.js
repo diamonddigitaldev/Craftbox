@@ -182,11 +182,11 @@
 
         var iconSpan = document.createElement('span');
         iconSpan.className = 'material-icons-outlined ' + (eventColorClasses[eventType] || 'text-body-secondary');
-        iconSpan.style.fontSize = '1.1rem';
+        iconSpan.style.fontSize = '1.125rem';
         iconSpan.textContent = eventIcons[eventType] || 'info';
 
         var body = document.createElement('div');
-        body.className = 'flex-grow-1';
+        body.className = 'icon-label flex-grow-1';
         var msgSpan = document.createElement('span');
         msgSpan.textContent = message;
         body.appendChild(msgSpan);
@@ -241,8 +241,8 @@
                 players.forEach(function (name) {
                     var badge = document.createElement('span');
                     badge.className = 'badge bg-body-secondary text-body d-flex align-items-center gap-1';
-                    badge.innerHTML = '<span class="material-icons-outlined" style="font-size: 0.9rem;">person</span>';
-                    badge.appendChild(document.createTextNode(' ' + name));
+                    badge.innerHTML = '<span class="material-icons-outlined" style="font-size: 0.875rem;">person</span>';
+                    badge.appendChild(iconLabel(name));
                     list.appendChild(badge);
                 });
             }

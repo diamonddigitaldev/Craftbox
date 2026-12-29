@@ -161,7 +161,7 @@
 
     saveBtn.addEventListener('click', async function () {
         saveBtn.disabled = true;
-        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Saving...';
+        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
         motdStatus.textContent = '';
 
         // Escape all non-ASCII characters to \uXXXX for Java's server.properties format

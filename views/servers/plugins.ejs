@@ -15,7 +15,7 @@ const _gate = 'stopped crashed';
 
 <div class="alert alert-warning d-flex align-items-center gap-2 mb-3<%= _serverStopped ? ' d-none' : '' %>" data-hide-when="<%= _gate %>">
     <span class="material-icons-outlined">warning</span>
-    <div>The server must be stopped before installing or deleting <%= contentType.label.toLowerCase() %>.</div>
+    <div class="icon-label">The server must be stopped before installing or deleting <%= contentType.label.toLowerCase() %>.</div>
 </div>
 
 <%# The count, the bulk actions and the search bar all follow the listing,
@@ -29,18 +29,18 @@ const _gate = 'stopped crashed';
             data-enable-when="<%= _gate %>" data-disabled-title="Stop the server to update" data-enabled-title=""
             <%- _serverStopped ? '' : 'disabled title="Stop the server to update"' %>>
             <span class="material-icons-outlined" style="font-size: 1rem;">upgrade</span>
-            <span>Update All (<span id="update-all-count">0</span>)</span>
+            <span class="icon-label">Update All (<span id="update-all-count">0</span>)</span>
         </button>
         <a href="/servers/<%= server.id %>/plugins/download-all" class="btn btn-outline-success btn-sm d-flex align-items-center gap-1"
            data-download="mods and plugins">
             <span class="material-icons-outlined" style="font-size: 1rem;">download</span>
-            Download All
+            <span class="icon-label">Download All</span>
         </a>
         <button type="button" class="btn btn-outline-danger btn-sm d-flex align-items-center gap-1" id="delete-all-btn"
             data-enable-when="<%= _gate %>" data-disabled-title="Stop the server to delete" data-enabled-title=""
             <%- _serverStopped ? '' : 'disabled title="Stop the server to delete"' %>>
             <span class="material-icons-outlined" style="font-size: 1rem;">delete_sweep</span>
-            Delete All
+            <span class="icon-label">Delete All</span>
         </button>
     </div>
 </div>
@@ -74,14 +74,14 @@ const _gate = 'stopped crashed';
         id="upload-btn" data-label="<%= contentType.label.toLowerCase() %>" disabled
         <%- _serverStopped ? '' : 'title="Stop the server to upload"' %>>
         <span class="material-icons-outlined" style="font-size: 1rem;">upload</span>
-        Upload
+        <span class="icon-label">Upload</span>
     </button>
     <button type="button" class="btn btn-outline-success btn-sm d-flex align-items-center gap-1 flex-shrink-0"
         id="modrinth-browse-btn"
         data-enable-when="<%= _gate %>" data-disabled-title="Stop the server to install" data-enabled-title=""
         <%- _serverStopped ? '' : 'disabled title="Stop the server to install"' %>>
         <span class="material-icons-outlined" style="font-size: 1rem;">travel_explore</span>
-        Browse Modrinth
+        <span class="icon-label">Browse Modrinth</span>
     </button>
 </div>
 
@@ -110,7 +110,7 @@ const _gate = 'stopped crashed';
                 <% files.forEach(function(file) { %>
                 <tr data-filename="<%= file.name %>" data-env="<%= file.environment %>">
                     <td>
-                        <span class="material-icons-outlined text-body-secondary" style="font-size: 1.2rem;"><%= contentType.icon %></span>
+                        <span class="material-icons-outlined text-body-secondary" style="font-size: 1.25rem;"><%= contentType.icon %></span>
                     </td>
                     <td><%= file.name %></td>
                     <td class="text-body-secondary small"><%= file.sizeFormatted %></td>
@@ -184,7 +184,7 @@ const _gate = 'stopped crashed';
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-danger">delete</span>
-                    Delete <%= contentType.label === 'Plugins' ? 'Plugin' : 'Mod' %>
+                    <span class="icon-label">Delete <%= contentType.label === 'Plugins' ? 'Plugin' : 'Mod' %></span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
@@ -206,7 +206,7 @@ const _gate = 'stopped crashed';
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-danger">delete_sweep</span>
-                    Delete All <%= contentType.label %>
+                    <span class="icon-label">Delete All <%= contentType.label %></span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
@@ -231,7 +231,7 @@ const _gate = 'stopped crashed';
                 <div>
                     <h5 class="modal-title d-flex align-items-center gap-2 mb-0">
                         <span class="material-icons-outlined text-success">travel_explore</span>
-                        Browse <%= contentType.label %> on Modrinth
+                        <span class="icon-label">Browse <%= contentType.label %> on Modrinth</span>
                     </h5>
                     <small class="text-body-secondary d-block mt-1">
                         Compatible with <%= (server.serverType || '').charAt(0).toUpperCase() + (server.serverType || '').slice(1) %> <%= server.version %>

@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     confirmSaveBtn.addEventListener('click', function () {
         confirmSaveBtn.disabled = true;
-        confirmSaveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Saving...';
+        confirmSaveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
         bootstrap.Modal.getInstance(document.getElementById('confirmModal')).hide();
         form.method = 'POST';
         form.action = '/account';
@@ -224,9 +224,9 @@ document.addEventListener('DOMContentLoaded', function () {
             var input = document.getElementById('generatedKeyValue');
             try {
                 await navigator.clipboard.writeText(input.value);
-                copyKeyBtn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1.1rem;">check</span>';
+                copyKeyBtn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1.125rem;">check</span>';
                 setTimeout(function () {
-                    copyKeyBtn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1.1rem;">content_copy</span>';
+                    copyKeyBtn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1.125rem;">content_copy</span>';
                 }, 1500);
             } catch (err) {
                 // Fallback: select the input

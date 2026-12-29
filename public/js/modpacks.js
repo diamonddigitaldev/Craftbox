@@ -174,7 +174,7 @@
         dlIcon.style.fontSize = '1rem';
         dlIcon.textContent = 'download';
         downloads.appendChild(dlIcon);
-        downloads.appendChild(document.createTextNode(compactNumber(hit.downloads)));
+        downloads.appendChild(iconLabel(compactNumber(hit.downloads)));
         footer.appendChild(downloads);
 
         var badges = document.createElement('span');
@@ -396,7 +396,7 @@
         btnIcon.style.fontSize = '1rem';
         btnIcon.textContent = 'arrow_forward';
         selectBtn.appendChild(btnIcon);
-        selectBtn.appendChild(document.createTextNode('Select'));
+        selectBtn.appendChild(iconLabel('Select'));
         selectBtn.addEventListener('click', function () {
             window.location.href = '/servers/create?modpack=' + encodeURIComponent(projectId)
                 + '&version=' + encodeURIComponent(v.id);

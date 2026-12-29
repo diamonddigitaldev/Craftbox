@@ -22,7 +22,7 @@ function _formToBody(form) {
     if (!form) return;
     var serverId = form.dataset.serverId;
     var backupCheck = document.getElementById('saveBackup');
-    var SAVE_BTN_HTML = '<span class="material-icons-outlined" style="font-size: 1.2rem;">save</span> Save Changes';
+    var SAVE_BTN_HTML = '<span class="material-icons-outlined" style="font-size: 1.25rem;">save</span> <span class="icon-label">Save Changes</span>';
 
     // Assign Group sits alone on the last row of Advanced Options, so it gets
     // centred the same way the create form centres a lone column. Once is
@@ -37,8 +37,8 @@ function _formToBody(form) {
         var wantBackup = !!(backupCheck && backupCheck.checked);
         if (btn) {
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' +
-                (wantBackup ? 'Backing up & saving...' : 'Saving...');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">' +
+                (wantBackup ? 'Backing up & saving...' : 'Saving...') + '</span>';
         }
 
         var body = _formToBody(form);
@@ -612,7 +612,7 @@ function describeContentUpdate(update, label, version) {
         var btn = document.getElementById('duplicate-btn');
         if (btn) {
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Duplicating...';
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Duplicating...</span>';
         }
         showOverlay('Duplicating server...', 'Copying server files. This may take a moment.');
 
@@ -669,7 +669,7 @@ function describeContentUpdate(update, label, version) {
         var btn = document.getElementById('template-btn');
         if (btn) {
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Saving...';
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
         }
         showOverlay('Saving template...', 'This may take a moment.');
 
@@ -826,7 +826,7 @@ function describeContentUpdate(update, label, version) {
     checkBtn.addEventListener('click', async function () {
         checkBtn.disabled = true;
         checkBtn.innerHTML =
-            '<span class="spinner-border spinner-border-sm" role="status"></span> Checking...';
+            '<span class="spinner-border spinner-border-sm" role="status"></span> <span class="icon-label">Checking...</span>';
         resultDiv.classList.add('d-none');
 
         try {
@@ -856,7 +856,7 @@ function describeContentUpdate(update, label, version) {
         } finally {
             checkBtn.disabled = false;
             checkBtn.innerHTML =
-                '<span class="material-icons-outlined" style="font-size: 1rem;">refresh</span> Check for Upgrades';
+                '<span class="material-icons-outlined" style="font-size: 1rem;">refresh</span> <span class="icon-label">Check for Upgrades</span>';
         }
     });
 
@@ -874,7 +874,7 @@ function describeContentUpdate(update, label, version) {
         btn.id = 'upgrade-jar-btn';
         btn.className = 'btn btn-warning btn-sm d-flex align-items-center gap-1';
         btn.innerHTML =
-            '<span class="material-icons-outlined" style="font-size: 1rem;">download</span> Upgrade Jar';
+            '<span class="material-icons-outlined" style="font-size: 1rem;">download</span> <span class="icon-label">Upgrade Jar</span>';
 
         function onJarUpgradeOperation(e) {
             var msg = e.detail || {};
@@ -894,14 +894,14 @@ function describeContentUpdate(update, label, version) {
                 showResult('danger', msg.error || 'Failed to upgrade jar.');
                 btn.disabled = false;
                 btn.innerHTML =
-                    '<span class="material-icons-outlined" style="font-size: 1rem;">download</span> Upgrade Jar';
+                    '<span class="material-icons-outlined" style="font-size: 1rem;">download</span> <span class="icon-label">Upgrade Jar</span>';
             }
         }
 
         btn.addEventListener('click', async function () {
             btn.disabled = true;
             btn.innerHTML =
-                '<span class="spinner-border spinner-border-sm" role="status"></span> Upgrading...';
+                '<span class="spinner-border spinner-border-sm" role="status"></span> <span class="icon-label">Upgrading...</span>';
             showOverlay('Upgrading server jar...', 'Downloading the latest build. This may take a moment.');
 
             // Listen for completion before kicking off — the backend may finish
@@ -916,7 +916,7 @@ function describeContentUpdate(update, label, version) {
                 showResult('danger', (res.data && res.data.error) || 'Failed to start jar upgrade.');
                 btn.disabled = false;
                 btn.innerHTML =
-                    '<span class="material-icons-outlined" style="font-size: 1rem;">download</span> Upgrade Jar';
+                    '<span class="material-icons-outlined" style="font-size: 1rem;">download</span> <span class="icon-label">Upgrade Jar</span>';
                 return;
             }
             // 202 Accepted: keep overlay; onJarUpgradeOperation handles completion.

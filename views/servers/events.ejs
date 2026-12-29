@@ -31,8 +31,8 @@ const eventLabels = Object.fromEntries(
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
     <h5 class="mb-0 d-flex align-items-center gap-2">
-        <span class="material-icons-outlined" style="font-size: 1.3rem;">history</span>
-        Event Log
+        <span class="material-icons-outlined" style="font-size: 1.25rem;">history</span>
+        <span class="icon-label">Event Log</span>
         <span class="badge bg-secondary fw-normal" style="font-size: 0.75rem;" id="event-count"><%= events.length %></span>
     </h5>
     <div class="d-flex align-items-center gap-2">
@@ -51,7 +51,7 @@ const eventLabels = Object.fromEntries(
         <form id="clear-events-form" data-server-id="<%= server.id %>"<%- events.length > 0 ? '' : ' class="d-none"' %>>
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <button type="submit" class="btn btn-outline-danger btn-sm d-flex align-items-center gap-1">
-                <span class="material-icons-outlined" style="font-size: 1rem;">delete_sweep</span> Clear
+                <span class="material-icons-outlined" style="font-size: 1rem;">delete_sweep</span> <span class="icon-label">Clear</span>
             </button>
         </form>
     </div>
@@ -88,7 +88,7 @@ const eventLabels = Object.fromEntries(
                 <tr>
                     <% const meta = metaFor(event.type); %>
                     <td class="text-center">
-                        <span class="material-icons-outlined <%= meta.color %>" style="font-size: 1.1rem;">
+                        <span class="material-icons-outlined <%= meta.color %>" style="font-size: 1.125rem;">
                             <%= meta.icon %>
                         </span>
                     </td>
@@ -101,13 +101,13 @@ const eventLabels = Object.fromEntries(
                     <td>
                         <% if (event.initiatedBy && event.initiatedBy !== 'System') { %>
                         <span class="d-flex align-items-center gap-1" style="font-size: 0.85rem;">
-                            <span class="material-icons-outlined" style="font-size: 0.9rem;"><%= event.initiatedBy === 'Backup Scheduler' ? 'schedule' : event.initiatedBy === 'Auto Start' ? 'play_circle' : 'person' %></span>
-                            <%= event.initiatedBy %>
+                            <span class="material-icons-outlined" style="font-size: 0.875rem;"><%= event.initiatedBy === 'Backup Scheduler' ? 'schedule' : event.initiatedBy === 'Auto Start' ? 'play_circle' : 'person' %></span>
+                            <span class="icon-label"><%= event.initiatedBy %></span>
                         </span>
                         <% } else if (event.playerName) { %>
                         <span class="d-flex align-items-center gap-1" style="font-size: 0.85rem;">
-                            <span class="material-icons-outlined" style="font-size: 0.9rem;">sports_esports</span>
-                            <%= event.playerName %>
+                            <span class="material-icons-outlined" style="font-size: 0.875rem;">sports_esports</span>
+                            <span class="icon-label"><%= event.playerName %></span>
                         </span>
                         <% } else { %>
                         <span class="text-body-secondary" style="font-size: 0.85rem;">System</span>
@@ -130,7 +130,7 @@ const eventLabels = Object.fromEntries(
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-danger">delete_sweep</span>
-                    Clear Event Log
+                    <span class="icon-label">Clear Event Log</span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>

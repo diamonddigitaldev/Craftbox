@@ -20,32 +20,32 @@ const _backHref = server.group
 %>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="server-nav-header" data-state="<%= server.state %>">
     <a href="<%= _backHref %>" class="btn btn-outline-secondary btn-sm d-flex align-items-center">
-        <span class="material-icons-outlined" style="font-size: 1.2rem;">arrow_back</span>
+        <span class="material-icons-outlined" style="font-size: 1.25rem;">arrow_back</span>
     </a>
     <h4 class="mb-0"><%= server.name %></h4>
     <span class="badge bg-<%= getStateColor(server.state) %> d-flex align-items-center gap-1 server-state-badge" id="server-state-badge">
-        <span class="material-icons-outlined" style="font-size: 0.9rem;" id="state-icon"><%= getStateIcon(server.state) %></span>
-        <span id="state-text"><%= getStateDisplayName(server.state) %></span>
+        <span class="material-icons-outlined" style="font-size: 0.875rem;" id="state-icon"><%= getStateIcon(server.state) %></span>
+        <span class="icon-label" id="state-text"><%= getStateDisplayName(server.state) %></span>
     </span>
     <span class="text-body-secondary ms-2 d-flex align-items-center gap-1" style="font-size: 0.85rem;">
         <img src="/img/server-types/<%= server.serverType || 'vanilla' %>.svg" alt="" class="server-type-logo">
-        <%= (server.serverType || 'vanilla').charAt(0).toUpperCase() + (server.serverType || 'vanilla').slice(1) %> <span id="server-version-label"><%= _displayVersion %></span> &middot; Port <%= server.port %> &middot; <%= server.memory %> MB
+        <span class="icon-label"><%= (server.serverType || 'vanilla').charAt(0).toUpperCase() + (server.serverType || 'vanilla').slice(1) %> <span id="server-version-label"><%= _displayVersion %></span> &middot; Port <%= server.port %> &middot; <%= server.memory %> MB</span>
     </span>
 </div>
 <ul class="nav nav-pills mb-3" id="server-nav">
     <li class="nav-item">
         <a class="nav-link d-flex align-items-center gap-1<%= active === 'console' ? ' active' : '' %>" href="/servers/<%= server.id %>">
-            <span class="material-icons-outlined" style="font-size: 1rem;">terminal</span> Console
+            <span class="material-icons-outlined" style="font-size: 1rem;">terminal</span> <span class="icon-label">Console</span>
         </a>
     </li>
     <li class="nav-item">
         <a class="nav-link d-flex align-items-center gap-1<%= active === 'settings' ? ' active' : '' %><%= _gated %>" href="/servers/<%= server.id %>/edit"<%- _gatedTitle %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">edit</span> Settings
+            <span class="material-icons-outlined" style="font-size: 1rem;">edit</span> <span class="icon-label">Settings</span>
         </a>
     </li>
     <li class="nav-item">
         <a class="nav-link d-flex align-items-center gap-1<%= active === 'properties' ? ' active' : '' %><%= _gated %>" href="/servers/<%= server.id %>/properties"<%- _gatedTitle %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">tune</span> Properties
+            <span class="material-icons-outlined" style="font-size: 1rem;">tune</span> <span class="icon-label">Properties</span>
         </a>
     </li>
     <%
@@ -56,23 +56,23 @@ const _backHref = server.group
     <% if (_contentLabel) { %>
     <li class="nav-item">
         <a class="nav-link d-flex align-items-center gap-1<%= active === 'plugins' ? ' active' : '' %><%= _gated %>" href="/servers/<%= server.id %>/plugins"<%- _gatedTitle %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;"><%= _contentIcon %></span> <%= _contentLabel %>
+            <span class="material-icons-outlined" style="font-size: 1rem;"><%= _contentIcon %></span> <span class="icon-label"><%= _contentLabel %></span>
         </a>
     </li>
     <% } %>
     <li class="nav-item">
         <a class="nav-link d-flex align-items-center gap-1<%= active === 'files' ? ' active' : '' %><%= _gated %>" href="/servers/<%= server.id %>/files"<%- _gatedTitle %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">folder</span> Files
+            <span class="material-icons-outlined" style="font-size: 1rem;">folder</span> <span class="icon-label">Files</span>
         </a>
     </li>
     <li class="nav-item">
         <a class="nav-link d-flex align-items-center gap-1<%= active === 'backups' ? ' active' : '' %><%= _gated %>" href="/servers/<%= server.id %>/backups"<%- _gatedTitle %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">backup</span> Backups
+            <span class="material-icons-outlined" style="font-size: 1rem;">backup</span> <span class="icon-label">Backups</span>
         </a>
     </li>
     <li class="nav-item">
         <a class="nav-link d-flex align-items-center gap-1<%= active === 'events' ? ' active' : '' %>" href="/servers/<%= server.id %>/events">
-            <span class="material-icons-outlined" style="font-size: 1rem;">history</span> Events
+            <span class="material-icons-outlined" style="font-size: 1rem;">history</span> <span class="icon-label">Events</span>
         </a>
     </li>
 </ul>

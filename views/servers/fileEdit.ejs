@@ -8,7 +8,7 @@
         <li class="breadcrumb-item">
             <a href="/servers/<%= server.id %>/files" class="d-flex align-items-center gap-1">
                 <span class="material-icons-outlined" style="font-size: 1rem;">home</span>
-                root
+                <span class="icon-label">root</span>
             </a>
         </li>
         <%
@@ -29,8 +29,8 @@
 
 <!-- Warning -->
 <div class="alert alert-warning d-flex align-items-start gap-2 mb-3">
-    <span class="material-icons-outlined mt-1">warning</span>
-    <div>
+    <span class="material-icons-outlined">warning</span>
+    <div class="icon-label">
         <strong>Proceed with caution.</strong> Only edit files if you know what you are doing. Incorrect changes can prevent the server from starting or cause data loss.
     </div>
 </div>
@@ -38,8 +38,8 @@
 <!-- Editor -->
 <div class="card">
     <div class="card-header d-flex align-items-center gap-2">
-        <span class="material-icons-outlined" style="font-size: 1.2rem;">edit_note</span>
-        <strong><%= fileName %></strong>
+        <span class="material-icons-outlined" style="font-size: 1.25rem;">edit_note</span>
+        <strong class="icon-label"><%= fileName %></strong>
     </div>
     <div class="card-body p-0">
         <form id="editor-form" data-server-id="<%= server.id %>">
@@ -55,13 +55,13 @@
 <!-- Actions -->
 <div class="d-flex gap-2 mt-3 mb-4">
     <button type="submit" form="editor-form" class="btn btn-success d-flex align-items-center gap-2 flex-grow-1 justify-content-center">
-        <span class="material-icons-outlined" style="font-size: 1.2rem;">save</span>
-        Save File
+        <span class="material-icons-outlined" style="font-size: 1.25rem;">save</span>
+        <span class="icon-label">Save File</span>
     </button>
     <% const parentDir = filePath.split('/').slice(0, -1).join('/'); %>
     <a href="/servers/<%= server.id %>/files<%= parentDir ? '/' + parentDir : '' %>" class="btn btn-outline-secondary d-flex align-items-center gap-2">
-        <span class="material-icons-outlined" style="font-size: 1.2rem;">close</span>
-        Cancel
+        <span class="material-icons-outlined" style="font-size: 1.25rem;">close</span>
+        <span class="icon-label">Cancel</span>
     </a>
 </div>
 

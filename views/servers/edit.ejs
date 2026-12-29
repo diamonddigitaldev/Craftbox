@@ -11,7 +11,7 @@ const _gate = 'stopped crashed'; %>
                 <div class="col-lg-8 col-xl-6">
                     <div class="alert alert-info d-flex align-items-center gap-2 mb-3">
                         <span class="material-icons-outlined">info</span>
-                        Changes take effect on next server restart.
+                        <span class="icon-label">Changes take effect on next server restart.</span>
                     </div>
 
                     <div class="card">
@@ -71,7 +71,7 @@ const _gate = 'stopped crashed'; %>
                                                         data-enable-when="<%= _gate %>"
                                                         <%=_canChangeJar ? '' : 'disabled' %>>
                                                         <span class="material-icons-outlined"
-                                                            style="font-size: 1.2rem;">manage_search</span>
+                                                            style="font-size: 1.25rem;">manage_search</span>
                                                     </button>
                                                 </div>
                                                 <input type="hidden" name="version" id="version"
@@ -153,7 +153,7 @@ const _gate = 'stopped crashed'; %>
                                         data-bs-toggle="collapse" href="#advancedOptions" role="button"
                                         aria-expanded="false">
                                         <span class="material-icons-outlined" style="font-size: 1rem;">tune</span>
-                                        Advanced Options
+                                        <span class="icon-label">Advanced Options</span>
                                         <span class="material-icons-outlined advanced-arrow"
                                             style="font-size: 1rem;">expand_more</span>
                                     </a>
@@ -210,8 +210,8 @@ const _gate = 'stopped crashed'; %>
                                 <button type="submit"
                                     class="btn btn-success w-100 d-flex align-items-center justify-content-center gap-2"
                                     data-validate-required>
-                                    <span class="material-icons-outlined" style="font-size: 1.2rem;">save</span>
-                                    Save Changes
+                                    <span class="material-icons-outlined" style="font-size: 1.25rem;">save</span>
+                                    <span class="icon-label">Save Changes</span>
                                 </button>
                             </form>
                         </div>
@@ -242,7 +242,7 @@ const _gate = 'stopped crashed'; %>
                                     class="btn btn-dark btn-sm position-absolute d-none rounded-circle p-0 d-flex align-items-center justify-content-center"
                                     id="icon-delete-btn"
                                     style="width: 22px; height: 22px; top: -6px; right: -6px; line-height: 1; z-index: 1; border: 1px solid rgba(255,255,255,0.2);">
-                                    <span class="material-icons-outlined" style="font-size: 0.85rem;">close</span>
+                                    <span class="material-icons-outlined" style="font-size: 0.875rem;">close</span>
                                 </button>
                                 <input type="file" id="icon-upload" accept="image/png" class="d-none">
                             </div>
@@ -251,7 +251,7 @@ const _gate = 'stopped crashed'; %>
                                     class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1"
                                     id="icon-reset-btn" data-server-id="<%= server.id %>">
                                     <span class="material-icons-outlined" style="font-size: 1rem;">restart_alt</span>
-                                    Reset to Default
+                                    <span class="icon-label">Reset to Default</span>
                                 </button>
                             </div>
                             <p class="text-body-secondary mb-0" style="font-size: 0.8rem;">
@@ -351,7 +351,7 @@ const _gate = 'stopped crashed'; %>
                                     <button type="button" class="btn btn-outline-secondary btn-sm motd-style-btn"
                                         data-code="r" title="Reset formatting">
                                         <span class="material-icons-outlined"
-                                            style="font-size: 0.9rem; vertical-align: middle;">format_clear</span>
+                                            style="font-size: 0.875rem; vertical-align: middle;">format_clear</span>
                                     </button>
                                 </div>
                             </div>
@@ -406,7 +406,7 @@ const _gate = 'stopped crashed'; %>
                                 </small>
                                 <div>
                                     <label for="advertisedIp" class="form-label d-flex align-items-center gap-1">
-                                        Advertised IP
+                                        <span class="icon-label">Advertised IP</span>
                                         <span class="material-icons-outlined text-body-secondary"
                                             style="font-size: 1rem; cursor: help;" data-bs-toggle="tooltip"
                                             data-bs-placement="top"
@@ -449,7 +449,7 @@ const _gate = 'stopped crashed'; %>
                                                 id="check-upgrade-btn" data-server-id="<%= server.id %>">
                                                 <span class="material-icons-outlined"
                                                     style="font-size: 1rem;">refresh</span>
-                                                Check for Upgrades
+                                                <span class="icon-label">Check for Upgrades</span>
                                             </button>
                                         </div>
                                     </div>
@@ -464,8 +464,8 @@ const _gate = 'stopped crashed'; %>
                                         <div class="card-body p-4">
                                             <h6 class="mb-3 d-flex align-items-center gap-2">
                                                 <span class="material-icons-outlined"
-                                                    style="font-size: 1.2rem;">content_copy</span>
-                                                Duplicate Server
+                                                    style="font-size: 1.25rem;">content_copy</span>
+                                                <span class="icon-label">Duplicate Server</span>
                                             </h6>
                                             <form id="duplicate-form" data-server-id="<%= server.id %>">
                                                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -507,7 +507,7 @@ const _gate = 'stopped crashed'; %>
                                                     class="btn btn-outline-secondary d-flex align-items-center gap-1">
                                                     <span class="material-icons-outlined"
                                                         style="font-size: 1rem;">content_copy</span>
-                                                    Duplicate
+                                                    <span class="icon-label">Duplicate</span>
                                                 </button>
                                             </form>
                                         </div>
@@ -518,27 +518,31 @@ const _gate = 'stopped crashed'; %>
                                         <div class="card-body p-4">
                                             <h6 class="mb-3 d-flex align-items-center gap-2">
                                                 <span class="material-icons-outlined"
-                                                    style="font-size: 1.2rem;">bookmark_add</span>
-                                                Save as Template
+                                                    style="font-size: 1.25rem;">bookmark_add</span>
+                                                <span class="icon-label">Save as Template</span>
                                             </h6>
                                             <p class="text-body-secondary mb-2" style="font-size: 0.85rem;">
                                                 Save this server's settings as a reusable template for creating new
                                                 servers.
                                             </p>
                                             <div class="mb-3 text-body-secondary" style="font-size: 0.8rem;">
-                                                <div class="mb-2">
-                                                    <span class="material-icons-outlined align-middle text-success"
-                                                        style="font-size: 0.9rem;">check_circle</span>
-                                                    <strong class="fw-semibold">Included:</strong>
-                                                    Server type & version, memory & JVM args, game mode & difficulty,
-                                                    port & behavior flags
+                                                <div class="d-flex gap-1 mb-2">
+                                                    <span class="icon-line"><span class="material-icons-outlined text-success"
+                                                        style="font-size: 0.875rem;">check_circle</span></span>
+                                                    <div class="icon-label">
+                                                        <strong class="fw-semibold">Included:</strong>
+                                                        Server type & version, memory & JVM args, game mode & difficulty,
+                                                        port & behavior flags
+                                                    </div>
                                                 </div>
-                                                <div>
-                                                    <span class="material-icons-outlined align-middle text-danger"
-                                                        style="font-size: 0.9rem;">cancel</span>
-                                                    <strong class="fw-semibold">Not included:</strong>
-                                                    World data & files, mods & plugins, server.properties, backup
-                                                    schedules
+                                                <div class="d-flex gap-1">
+                                                    <span class="icon-line"><span class="material-icons-outlined text-danger"
+                                                        style="font-size: 0.875rem;">cancel</span></span>
+                                                    <div class="icon-label">
+                                                        <strong class="fw-semibold">Not included:</strong>
+                                                        World data & files, mods & plugins, server.properties, backup
+                                                        schedules
+                                                    </div>
                                                 </div>
                                             </div>
                                             <form id="template-form">
@@ -562,7 +566,7 @@ const _gate = 'stopped crashed'; %>
                                                     class="btn btn-outline-secondary d-flex align-items-center gap-1">
                                                     <span class="material-icons-outlined"
                                                         style="font-size: 1rem;">bookmark_add</span>
-                                                    Save Template
+                                                    <span class="icon-label">Save Template</span>
                                                 </button>
                                             </form>
                                         </div>
@@ -573,8 +577,8 @@ const _gate = 'stopped crashed'; %>
                                         <div class="card-body p-4">
                                             <h6 class="mb-3 d-flex align-items-center gap-2">
                                                 <span class="material-icons-outlined"
-                                                    style="font-size: 1.2rem;">ios_share</span>
-                                                Export / Transfer
+                                                    style="font-size: 1.25rem;">ios_share</span>
+                                                <span class="icon-label">Export / Transfer</span>
                                             </h6>
                                             <p class="text-body-secondary mb-3" style="font-size: 0.85rem;">
                                                 Download this server's files and settings as a .cbx archive, to import
@@ -596,7 +600,7 @@ const _gate = 'stopped crashed'; %>
                                                     id="export-btn">
                                                     <span class="material-icons-outlined"
                                                         style="font-size: 1rem;">ios_share</span>
-                                                    Export
+                                                    <span class="icon-label">Export</span>
                                                 </button>
                                             </div>
                                         </div>
@@ -611,7 +615,7 @@ const _gate = 'stopped crashed'; %>
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
                                 <span class="material-icons-outlined text-warning">warning</span>
-                                Server Running
+                                <span class="icon-label">Server Running</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
@@ -639,7 +643,7 @@ const _gate = 'stopped crashed'; %>
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
                                 <span class="material-icons-outlined text-warning">warning</span>
-                                Server Running
+                                <span class="icon-label">Server Running</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
@@ -667,7 +671,7 @@ const _gate = 'stopped crashed'; %>
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
                                 <span class="material-icons-outlined text-warning">warning</span>
-                                Server Running
+                                <span class="icon-label">Server Running</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
@@ -697,7 +701,7 @@ const _gate = 'stopped crashed'; %>
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
                                 <span class="material-icons-outlined text-warning">warning</span>
-                                Upgrade Version?
+                                <span class="icon-label">Upgrade Version?</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
@@ -739,7 +743,7 @@ const _gate = 'stopped crashed'; %>
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
                                 <span class="material-icons-outlined text-warning">warning</span>
-                                Replace Server Jar?
+                                <span class="icon-label">Replace Server Jar?</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
@@ -772,7 +776,7 @@ const _gate = 'stopped crashed'; %>
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
                                 <span class="material-icons-outlined text-info">restart_alt</span>
-                                Restart Required
+                                <span class="icon-label">Restart Required</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
