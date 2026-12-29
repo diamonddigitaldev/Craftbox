@@ -355,7 +355,7 @@ router.get('/servers/:id/edit-file', ensureAuth, blockWhileProvisioning, async (
 
     let content;
     try {
-        if (!survivesEditing(targetPath)) {
+        if (!await survivesEditing(targetPath)) {
             return res.status(400).render('errors/404', {
                 title: 'Not Editable', navbar: true, user: req.user, message: 'This file is not text and cannot be edited.'
             });

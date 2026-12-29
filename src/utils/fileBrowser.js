@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const { isUtf8 } = require('buffer');
 const { formatSize } = require('./resourceStats');
 
 // Extensions we treat as text when we cannot read the file to find out — it
@@ -155,14 +154,23 @@ function isEditableFile(filePath) {
  * enough for a listing, but a stray byte further in would be replaced on save.
  *
  * @param {string} filePath - absolute path
- * @returns {boolean} true for a file that doesn't exist yet, and for one over
- *   MAX_TEXT_BYTES, which the editor never opens
+ * @returns {Promise<boolean>} true for a file that doesn't exist yet
  */
-function survivesEditing(filePath) {
-    const stat = fs.statSync(filePath, { throwIfNoEntry: false });
-    if (!stat || stat.size > MAX_TEXT_BYTES) return true;
-    const buf = fs.readFileSync(filePath);
-    return isUtf8(buf) && !buf.includes(0);
+async function survivesEditing(filePath) {
+    if (!fs.existsSync(filePath)) return true;
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    try {
+        // In pieces, as a save can replace a log of any size
+        for await (const chunk of fs.createReadStream(filePath)) {
+            if (chunk.includes(0)) return false;
+            decoder.decode(chunk, { stream: true });
+        }
+        decoder.decode();
+        return true;
+    } catch (err) {
+        if (err.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return false;
+        throw err;
+    }
 }
 
 /**

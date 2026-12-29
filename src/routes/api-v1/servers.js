@@ -3339,7 +3339,7 @@ router.post('/servers/:id/edit-file', async (req, res) => {
     try {
         const content = req.body.content || '';
         if (Buffer.byteLength(content, 'utf8') > MAX_TEXT_BYTES) return sendTooLarge(res);
-        if (!survivesEditing(targetPath)) {
+        if (!await survivesEditing(targetPath)) {
             return res.status(400).json({ error: 'This file is not text and cannot be edited.' });
         }
 
