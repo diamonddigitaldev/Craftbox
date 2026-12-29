@@ -44,7 +44,7 @@ test('falls back to SHA-1, then MD5, when the stronger sidecars are missing', as
 
 test('refuses when no sidecar is published', async (t) => {
     stubMaven(t, {});
-    await assert.rejects(verifyMavenChecksum(INSTALLER, URL, 'Forge'), /no checksum published/);
+    await assert.rejects(verifyMavenChecksum(INSTALLER, URL, 'Forge'), /No checksum is published/);
 });
 
 test('refuses instead of falling back when a sidecar fails with anything but 404', async (t) => {

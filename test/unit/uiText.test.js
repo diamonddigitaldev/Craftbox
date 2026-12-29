@@ -18,9 +18,10 @@ test('finds the text in a template, and not its comments or icons', () => {
     const page = [
         '<%# not this %><!-- or this -->',
         '<a href="/x" title="Tip"><span class="material-icons-outlined">login</span> Words</a>',
-        '<%= open ? \'Yes\' : name %>'
+        '<%= open ? \'Yes\' : name %>',
+        '<td>Name</td><td>—</td>'
     ].join('\n');
-    assert.deepEqual(texts(ejsStrings(page)).sort(), ['Tip', 'Words', 'Yes']);
+    assert.deepEqual(texts(ejsStrings(page)).sort(), ['Name', 'Tip', 'Words', 'Yes', '—']);
 });
 
 test('reads the panel\'s own text', () => {
@@ -40,5 +41,15 @@ test('says "Sign in" and "Sign out", never "Log in" or "Log out"', () => {
         /(?<![\w/.-])log(?:ged|ging)?[ -]?(?:in|out)(?![\w-])/i.test(text)
         // An icon's name, and the panel's own log
         && !/^log(?:in|out)$/.test(text) && !/\blog\('/.test(line));
+    assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
+});
+
+test('has no em dashes, except alone in an empty table cell', () => {
+    const wrong = uiStrings().filter(({ text }) => /—|\\u2014|&mdash;|&#8212;/.test(text) && text !== '—');
+    assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
+});
+
+test('starts a label in brackets with a capital', () => {
+    const wrong = uiStrings().filter(({ text }) => /(?:^|\s)\((?:current|default|untitled|optional|recommended|unknown)\b/.test(text));
     assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
 });

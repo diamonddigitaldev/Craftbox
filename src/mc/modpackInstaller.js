@@ -78,7 +78,7 @@ async function parseMrpack(zipPath) {
             throw new Error('Failed to read the modpack archive.');
         }
         if (!entries['modrinth.index.json']) {
-            throw new Error('Not a Modrinth modpack — modrinth.index.json is missing.');
+            throw new Error("This isn't a Modrinth modpack. It has no modrinth.index.json.");
         }
         let manifest;
         try {
@@ -298,7 +298,7 @@ async function installModpack({ serverId, serverDir, mrpack, baseConfig, iconUrl
             const free = stat.bavail * stat.bsize;
             const needed = totalBytes * 1.2 + DISK_HEADROOM_BYTES;
             if (free < needed) {
-                throw new Error(`Not enough disk space — this modpack needs about ${(needed / 1024 / 1024 / 1024).toFixed(1)} GB free.`);
+                throw new Error(`Not enough disk space. This modpack needs about ${(needed / 1024 / 1024 / 1024).toFixed(1)} GB free.`);
             }
         } catch (err) {
             if (err.message.startsWith('Not enough disk space')) throw err;

@@ -47,7 +47,7 @@ router.get('/servers/:id/backups', ensureAuth, blockWhileProvisioning, async (re
     const nextBackupAt = backupScheduler?.getNextBackupTime(server.id);
 
     res.render('servers/backups', {
-        title: server.name + ' — Backups',
+        title: server.name + ' · Backups',
         description: `Manage backups for ${server.name}.`,
         navbar: true,
         user: req.user,

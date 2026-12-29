@@ -32,7 +32,7 @@ router.get('/servers/:id/events', ensureAuth, async (req, res) => {
     const events = typeFilter ? allEvents.filter(e => e.type === typeFilter) : allEvents;
 
     res.render('servers/events', {
-        title: server.name + ' — Events',
+        title: server.name + ' · Events',
         description: `View logs of past events for ${server.name}.`,
         navbar: true,
         user: req.user,

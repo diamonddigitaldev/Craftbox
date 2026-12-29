@@ -48,7 +48,7 @@
                                             <%# Matched case-insensitively, as Minecraft reads them (1.12 writes "DEFAULT"). A value the list doesn't know (a modded world type, say) stays selected rather than being saved over %>
                                             <% const _current = String(properties[key]).toLowerCase(); %>
                                             <% if (!meta.options.some(function(opt) { return opt.value.toLowerCase() === _current; })) { %>
-                                                <option value="<%= properties[key] %>" selected><%= properties[key] %> (current)</option>
+                                                <option value="<%= properties[key] %>" selected><%= properties[key] %> (Current)</option>
                                             <% } %>
                                             <% meta.options.forEach(function(opt) { %>
                                                 <option value="<%= opt.value %>" <%= opt.value.toLowerCase() === _current ? 'selected' : '' %>><%= opt.label %></option>

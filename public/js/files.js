@@ -304,7 +304,7 @@
                 // proxies with request-body caps), merging the results.
                 for (var j = 0; j < list.length; j++) {
                     var file = list[j];
-                    var prefix = (list.length > 1 ? (j + 1) + ' of ' + list.length + ' — ' : '') + file.name;
+                    var prefix = (list.length > 1 ? (j + 1) + ' of ' + list.length + ' · ' : '') + file.name;
                     showOverlay('Uploading files...', prefix);
                     var result = await uploadFile('/api/v1/servers/' + serverId + '/files/upload', file, {
                         fieldName: 'files',
@@ -353,7 +353,7 @@
         } else if (uploadedCount === 0) {
             showToast(rejectedCount === 1
                 ? 'File rejected: ' + ((rejected[0] && rejected[0].reason) || 'unknown reason') + '.'
-                : 'No files uploaded — all ' + rejectedCount + ' were rejected.', 'danger');
+                : 'All ' + rejectedCount + ' files were rejected.', 'danger');
         } else if (rejectedCount > 0) {
             showToast(uploadedCount + ' ' + noun + ' uploaded' + replacedNote
                 + ', ' + rejectedCount + ' rejected.', 'warning');

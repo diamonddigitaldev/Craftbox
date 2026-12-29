@@ -166,7 +166,7 @@ module.exports = {
                 fs.writeFileSync(destPath, ''); // empty marker
             }
         } else {
-            log('warn', `NeoForge ${build} installed but no args file found — falling back to jar mode.`);
+            log('warn', `NeoForge ${build} installed but no args file found, falling back to jar mode.`);
             // Look for a neoforge jar as fallback
             const neoJar = findNeoForgeJar(serverDir, build);
             if (neoJar && neoJar !== destPath) {

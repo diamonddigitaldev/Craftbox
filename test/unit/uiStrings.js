@@ -106,10 +106,11 @@ function ejsStrings(source) {
     });
     html = html.replace(/<span[^>]*\bmaterial-icons[^>]*>[^<]*<\/span>/g, blank);
     html = html.replace(/<[^>]*>/g, (tag, at) => {
-        for (const m of tag.matchAll(/\b(?:title|alt|placeholder|content|value|aria-label)="([^"]*)"/g)) found.push({ text: m[1], index: at + m.index });
-        return blank(tag);
+        for (const m of tag.matchAll(/\b(?:title|alt|placeholder|content|value|label|aria-label|data-label)="([^"]*)"/g)) found.push({ text: m[1], index: at + m.index });
+        // Not a space, so two cells on one line stay two strings
+        return tag.replace(/[^\n]/g, '\0');
     });
-    for (const m of html.matchAll(/\S(?:[^\n]*\S)?/g)) found.push({ text: m[0], index: m.index });
+    for (const m of html.matchAll(/[^\s\0](?:[^\n\0]*[^\s\0])?/g)) found.push({ text: m[0], index: m.index });
     return found;
 }
 
