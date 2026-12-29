@@ -91,7 +91,7 @@ router.post('/setup', async (req, res, next) => {
 router.get('/login', (req, res) => {
     if (req.isAuthenticated()) return res.redirect('/dashboard');
     res.render('login', {
-        title: 'Login',
+        title: 'Sign In',
         ogTitle: 'Craftbox',
         navbar: false,
         user: null,

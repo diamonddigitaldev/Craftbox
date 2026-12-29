@@ -104,7 +104,7 @@ const loginLimiter = rateLimit({
     handler: (_req, res) => {
         res.status(429).render('errors/429', {
             title: 'Too Many Requests',
-            message: 'Too many login attempts. Please try again later.',
+            message: 'Too many sign-in attempts. Try again later.',
             navbar: false,
             user: null
         });
