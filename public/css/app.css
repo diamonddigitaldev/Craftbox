@@ -133,6 +133,12 @@ img {
     height: 1lh;
 }
 
+/* White is too faint on these two. */
+.badge.bg-info,
+.badge.bg-warning {
+    --bs-badge-color: #000;
+}
+
 .badge .material-icons-outlined {
     vertical-align: middle;
 }
@@ -281,7 +287,7 @@ td > .material-icons-outlined {
 }
 
 .type-card .material-icons-outlined {
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--bs-secondary-color);
 }
 
 .type-card.selected .material-icons-outlined {
@@ -294,12 +300,6 @@ td > .material-icons-outlined {
     width: 36px;
     height: 36px;
     object-fit: contain;
-    opacity: 0.8;
-    transition: opacity 0.2s;
-}
-
-.type-card.selected .type-card-logo {
-    opacity: 1;
 }
 
 .server-type-logo {
@@ -452,6 +452,11 @@ td > .material-icons-outlined {
     filter: none;
 }
 
+.toast .btn-close {
+    --bs-btn-close-opacity: 1;
+    --bs-btn-close-hover-opacity: 1;
+}
+
 .toast-container .toast {
     animation: toast-slide-in 0.35s ease-out;
 }
@@ -502,7 +507,7 @@ td > .material-icons-outlined {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--bs-secondary-color);
 }
 
 /* Primary cell in Modrinth result tables: width:100% + max-width:0 makes the

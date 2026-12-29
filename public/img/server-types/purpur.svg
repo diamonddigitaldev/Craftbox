@@ -36,7 +36,7 @@
      width="56"
      height="56"
      rx="6"
-     fill="#9C27B0"
+     fill="#AB47BC"
      id="rect1" />
   <rect
      x="12"
@@ -44,7 +44,7 @@
      width="16"
      height="16"
      rx="2"
-     fill="#AB47BC"
+     fill="#BA68C8"
      opacity="0.6"
      id="rect2" />
   <rect
@@ -71,7 +71,7 @@
      width="16"
      height="16"
      rx="2"
-     fill="#AB47BC"
+     fill="#BA68C8"
      opacity="0.6"
      id="rect5" />
   <path

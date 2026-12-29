@@ -124,7 +124,7 @@
 
         if (!file.isDirectory) {
             if (file.editable) {
-                var edit = squareControl('a', 'btn btn-outline-primary', 'edit');
+                var edit = squareControl('a', 'btn btn-outline-secondary', 'edit');
                 edit.href = '/servers/' + serverId + '/edit-file?path=' + encodeURIComponent(relPath);
                 edit.title = 'Edit';
                 group.appendChild(edit);

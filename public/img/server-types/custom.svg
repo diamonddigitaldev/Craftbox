@@ -36,7 +36,7 @@
      width="48"
      height="36"
      rx="4"
-     fill="#424242"
+     fill="#707070"
      id="rect1" />
   <rect
      x="8"
@@ -44,11 +44,11 @@
      width="48"
      height="12"
      rx="4"
-     fill="#616161"
+     fill="#8C8C8C"
      id="rect2" />
   <path
      d="M32 14l8 8h-5v10h-6V22h-5l8-8z"
-     fill="#90CAF9"
+     fill="#BBDEFB"
      id="path2" />
   <rect
      x="16"
@@ -56,7 +56,7 @@
      width="12"
      height="3"
      rx="1.5"
-     fill="#757575"
+     fill="#D0D0D0"
      id="rect3" />
   <rect
      x="16"
@@ -64,12 +64,12 @@
      width="20"
      height="3"
      rx="1.5"
-     fill="#757575"
+     fill="#D0D0D0"
      id="rect4" />
   <circle
      cx="44"
      cy="26"
      r="3"
-     fill="#4CAF50"
+     fill="#A5D6A7"
      id="circle4" />
 </svg>

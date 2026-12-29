@@ -161,7 +161,7 @@
     }
 
     var eventIcons = { started: 'play_circle', stopped: 'stop_circle', crashed: 'error', restarted: 'restart_alt' };
-    var eventColorClasses = { started: 'text-success', stopped: 'text-secondary', crashed: 'text-danger', restarted: 'text-info' };
+    var eventColorClasses = { started: 'text-success', stopped: 'text-body-secondary', crashed: 'text-danger', restarted: 'text-info' };
     var MAX_EVENTS = 20;
 
     function addEvent(eventType, message, createdAt) {

@@ -7,11 +7,11 @@
 // and the filter dropdown.
 const eventMeta = {
     started:             { icon: 'play_circle',              color: 'text-success',   badge: 'success',   label: 'Started' },
-    stopped:             { icon: 'stop_circle',              color: 'text-secondary', badge: 'secondary', label: 'Stopped' },
+    stopped:             { icon: 'stop_circle',              color: 'text-body-secondary', badge: 'secondary', label: 'Stopped' },
     crashed:             { icon: 'error',                    color: 'text-danger',    badge: 'danger',    label: 'Crashed' },
     restarted:           { icon: 'restart_alt',              color: 'text-info',      badge: 'info',      label: 'Restarted' },
     player_join:         { icon: 'login',                    color: 'text-success',   badge: 'success',   label: 'Player Join' },
-    player_leave:        { icon: 'logout',                   color: 'text-warning',   badge: 'warning',   label: 'Player Leave' },
+    player_leave:        { icon: 'logout',                   color: 'text-body-secondary', badge: 'secondary', label: 'Player Leave' },
     action:              { icon: 'person',                   color: 'text-primary',   badge: 'primary',   label: 'Action' },
     jar_upgrade:         { icon: 'upgrade',                  color: 'text-info',      badge: 'info',      label: 'Jar Upgraded' },
     jar_upgrade_fail:    { icon: 'upgrade',                  color: 'text-danger',    badge: 'danger',    label: 'Upgrade Failed' },
@@ -19,7 +19,7 @@ const eventMeta = {
     backup_create_fail:  { icon: 'backup',                   color: 'text-danger',    badge: 'danger',    label: 'Backup Failed' },
     backup_restore:      { icon: 'settings_backup_restore',  color: 'text-info',      badge: 'info',      label: 'Backup Restored' },
     backup_restore_fail: { icon: 'settings_backup_restore',  color: 'text-danger',    badge: 'danger',    label: 'Restore Failed' },
-    backup_delete:       { icon: 'delete',                   color: 'text-secondary', badge: 'secondary', label: 'Backup Deleted' }
+    backup_delete:       { icon: 'delete',                   color: 'text-body-secondary', badge: 'secondary', label: 'Backup Deleted' }
 };
 const FALLBACK_META = { icon: 'info', color: 'text-body-secondary', badge: 'secondary', label: null };
 const metaFor = (type) => eventMeta[type] || FALLBACK_META;
@@ -61,7 +61,7 @@ const eventLabels = Object.fromEntries(
     without rebuilding the page. %>
 <div class="card<%= events.length === 0 ? '' : ' d-none' %>" id="events-empty">
     <div class="card-body text-center py-5">
-        <span class="material-icons-outlined text-body-secondary mb-2" style="font-size: 3rem; opacity: 0.3;">history</span>
+        <span class="material-icons-outlined text-body-secondary mb-2" style="font-size: 3rem;">history</span>
         <p class="text-body-secondary mb-0">No events recorded<%= typeFilter ? ' for this filter' : '' %>.</p>
     </div>
 </div>
