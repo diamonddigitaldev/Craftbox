@@ -254,10 +254,11 @@ test('a file in the older encoding keeps its characters', (t) => {
     assert.equal(parseServerProperties(dir)['max-players'], '40');
     assert.ok(bytes().includes(latin1('#Café\n')), 'filling in the defaults keeps them too');
 
-    // The only such line, replaced by bytes that would also read as UTF-8 "é"
-    fs.writeFileSync(file, latin1('motd=Café\n'));
-    updateServerProperties(dir, { motd: 'Ã©' });
-    assert.equal(parseServerProperties(dir).motd, 'Ã©');
+    // Without "Été", the rest would also read as UTF-8, where "É§" is "ɧ".
+    // Escapes keep the MOTD the same in every Minecraft version.
+    fs.writeFileSync(file, latin1('motd=CAFÉ§r open\nlevel-name=Été\n'));
+    updateServerProperties(dir, { 'level-name': 'world' });
+    assert.deepEqual(bytes(), latin1('motd=CAF\\u00c9\\u00a7r open\nlevel-name=world\n'));
 });
 
 test('a UTF-8 file stays UTF-8', (t) => {

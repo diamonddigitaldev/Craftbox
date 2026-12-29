@@ -162,14 +162,17 @@ function readPropertiesFile(filePath) {
 
 // Write `content` in the encoding the file was read in.
 function writePropertiesFile(filePath, content, encoding) {
-    let bytes = Buffer.from(content, 'utf8');
+    const escaped = (pattern) => content.replace(pattern,
+        c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    let bytes;
     if (encoding === 'latin1') {
         // ISO-8859-1 has no character past U+00FF, so those become escapes
-        const latin1 = Buffer.from(content.replace(/[^\0-\xff]/g,
-            c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')), 'latin1');
+        bytes = Buffer.from(escaped(/[^\0-\xff]/g), 'latin1');
         // Replacing a value can leave bytes that would be read back as UTF-8
-        // and say something else. The file is written as UTF-8 then.
-        if (!isUtf8(latin1) || latin1.toString('utf8') === latin1.toString('latin1')) bytes = latin1;
+        // and say something else. Escapes read the same either way.
+        if (isUtf8(bytes)) bytes = Buffer.from(escaped(/[^\0-\x7f]/g), 'latin1');
+    } else {
+        bytes = Buffer.from(content, 'utf8');
     }
     fs.writeFileSync(filePath, bytes);
 }
