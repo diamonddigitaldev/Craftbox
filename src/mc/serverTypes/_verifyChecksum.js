@@ -25,11 +25,11 @@ class ChecksumMismatchError extends Error {
 // casual MITM / mirror corruption, just not a determined collision attack.
 function verifyChecksum(buffer, algo, expectedHex, label) {
     if (!expectedHex || typeof expectedHex !== 'string') {
-        throw new Error(`${label}: missing checksum from upstream — cannot verify integrity.`);
+        throw new Error(`${label}: The checksum is missing, so the download can't be verified.`);
     }
     const expected = expectedHex.trim().split(/\s+/)[0].toLowerCase();
     if (!/^[0-9a-f]+$/.test(expected)) {
-        throw new Error(`${label}: malformed checksum from upstream — cannot verify integrity.`);
+        throw new Error(`${label}: The checksum isn't valid, so the download can't be verified.`);
     }
     const actual = crypto.createHash(algo).update(buffer).digest('hex').toLowerCase();
     if (actual !== expected) {
@@ -55,7 +55,7 @@ async function verifyMavenChecksum(buffer, artifactUrl, label) {
         verifyChecksum(buffer, algo, await res.text(), label);
         return algo;
     }
-    throw new Error(`${label}: no checksum published for the installer — cannot verify integrity.`);
+    throw new Error(`${label}: No checksum is published, so the installer can't be verified.`);
 }
 
 module.exports = { verifyChecksum, verifyMavenChecksum, ChecksumMismatchError };

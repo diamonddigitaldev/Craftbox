@@ -106,12 +106,12 @@
                 return true;
             });
 
-            var label = typeLabel(current.typeId) + ' — ' +
+            var label = typeLabel(current.typeId) + ' · ' +
                 (filtered.length === eligible.list.length
-                    ? filtered.length + (filtered.length === 1 ? ' version' : ' versions')
-                    : filtered.length + ' of ' + eligible.list.length + ' versions');
+                    ? filtered.length + (filtered.length === 1 ? ' Version' : ' Versions')
+                    : filtered.length + ' of ' + eligible.list.length + ' Versions');
             if (eligible.currentMissing) {
-                label += ' · current version not in the upstream list, showing all';
+                label += ' · Current Version Not Listed';
             }
             subtitle.textContent = label;
 

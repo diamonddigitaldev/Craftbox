@@ -381,7 +381,7 @@ class ServerProcess extends EventEmitter {
             // Server hasn't finished loading — the "stop" command won't be processed.
             // Kill the process tree directly for a clean shutdown.
             log('info', `[${this.config.name}] Server was still starting, force killing.`);
-            this._appendLine('[Craftbox] Server was still starting — terminating process.');
+            this._appendLine('[Craftbox] The server was still starting, so it was terminated.');
             this._killTree();
             return;
         }

@@ -133,9 +133,9 @@
         }
         if (total > 0) {
             var pct = Math.min(100, Math.round((done / total) * 100));
-            return 'Preparing ' + label + ' (' + pct + '%) — ' + formatSize(done) + ' of ' + formatSize(total);
+            return 'Preparing ' + label + ' (' + pct + '%) · ' + formatSize(done) + ' of ' + formatSize(total);
         }
-        if (done > 0) return 'Preparing ' + label + ' — ' + formatSize(done) + ' packed';
+        if (done > 0) return 'Preparing ' + label + ' · ' + formatSize(done) + ' Packed';
         return 'Preparing ' + label + '...';
     }
 

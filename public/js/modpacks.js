@@ -148,7 +148,7 @@
         titleWrap.className = 'overflow-hidden';
         var titleEl = document.createElement('div');
         titleEl.className = 'fw-semibold text-truncate';
-        titleEl.textContent = hit.title || '(untitled)';
+        titleEl.textContent = hit.title || 'Untitled';
         var authorEl = document.createElement('small');
         authorEl.className = 'text-body-secondary text-truncate d-block';
         authorEl.textContent = hit.author ? 'by ' + hit.author : '';

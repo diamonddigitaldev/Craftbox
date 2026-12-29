@@ -83,7 +83,7 @@ module.exports = {
         // publishes no static checksum for the resulting artifact, so this
         // provider can't be checksum-verified the way the others are.
         // Surface this once per download so the operator is aware.
-        log('warn', 'Fabric server JAR is not checksum-verified — upstream does not publish a checksum for the dynamically composed server jar.');
+        log('warn', 'Fabric server JAR is not checksum-verified, as upstream does not publish a checksum for the dynamically composed server jar.');
         const jarRes = await fetch(downloadUrl);
         if (!jarRes.ok) throw new Error(`Failed to download Fabric server jar: HTTP ${jarRes.status}`);
 

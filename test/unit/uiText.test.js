@@ -42,3 +42,13 @@ test('says "Sign in" and "Sign out", never "Log in" or "Log out"', () => {
         && !/^log(?:in|out)$/.test(text) && !/\blog\('/.test(line));
     assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
 });
+
+test('has no em dashes, except alone in an empty table cell', () => {
+    const wrong = uiStrings().filter(({ text }) => /—|\\u2014|&mdash;|&#8212;/.test(text) && text !== '—');
+    assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
+});
+
+test('starts text in brackets with a capital', () => {
+    const wrong = uiStrings().filter(({ text }) => /(?:^|\s)\((?:current|default|untitled|optional|recommended|unknown)\b/.test(text));
+    assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
+});
