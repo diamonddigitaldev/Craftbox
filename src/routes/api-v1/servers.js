@@ -30,6 +30,7 @@ const { getContentType } = require('../../utils/contentType');
 const { copyModEnvMap, setModEnvMap, getModEnvMap } = require('../../utils/modEnvironment');
 const { isZipFile, cleanupTempFiles } = require('../../utils/uploadSafety');
 const { createDgupRouter, multerShim } = require('../../middleware/dgup');
+const { sendTooLarge } = require('../../middleware/fileSaveBody');
 const { syncServerConfig } = require('../../mc/syncServerConfig');
 const { STATES } = require('../../mc/stateMachine');
 const { isPathInside } = require('../../utils/pathSafety');
@@ -38,7 +39,7 @@ const { normalizeGroupName, getGroupColor, getStoredGroupColor, setGroupColor, p
 const { MC_VERSION_RE, isReleaseVersion } = require('../../utils/mcVersion');
 const { pickLatestBuild, compareBuilds } = require('../../mc/serverTypes/_channels');
 const {
-    isEditableFile, listDirectory, safeEntryName, newNameError,
+    isEditableFile, survivesEditing, listDirectory, safeEntryName, newNameError,
     readTextWindow, parseReadWindow, MAX_TEXT_BYTES
 } = require('../../utils/fileBrowser');
 const { readConsoleTail } = require('../../utils/consoleLog');
@@ -3337,6 +3338,11 @@ router.post('/servers/:id/edit-file', async (req, res) => {
 
     try {
         const content = req.body.content || '';
+        if (Buffer.byteLength(content, 'utf8') > MAX_TEXT_BYTES) return sendTooLarge(res);
+        if (!await survivesEditing(targetPath)) {
+            return res.status(400).json({ error: 'This file is not text and cannot be edited.' });
+        }
+
         fs.writeFileSync(targetPath, content, 'utf8');
         log('info', `File edited: ${filePath} on server ${server.name} (${id})`);
 

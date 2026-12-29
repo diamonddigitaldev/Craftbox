@@ -5,7 +5,7 @@ const router = express.Router();
 const { DownloadReporter, sendFileDownload, sendArchiveDownload } = require('../utils/download');
 const ensureAuth = require('../middleware/ensureAuth');
 const blockWhileProvisioning = require('../middleware/blockWhileProvisioning');
-const { isEditableFile, listDirectory, MAX_TEXT_BYTES } = require('../utils/fileBrowser');
+const { isEditableFile, survivesEditing, listDirectory, MAX_TEXT_BYTES } = require('../utils/fileBrowser');
 const { formatSize, getDirectorySize } = require('../utils/resourceStats');
 const { serversDb, SERVERS_DIR } = require('../db');
 const { parseServerProperties, modeNameOf } = require('../mc/serverProperties');
@@ -355,6 +355,11 @@ router.get('/servers/:id/edit-file', ensureAuth, blockWhileProvisioning, async (
 
     let content;
     try {
+        if (!await survivesEditing(targetPath)) {
+            return res.status(400).render('errors/404', {
+                title: 'Not Editable', navbar: true, user: req.user, message: 'This file is not text and cannot be edited.'
+            });
+        }
         content = fs.readFileSync(targetPath, 'utf8');
     } catch (err) {
         req.session.flash = { error: 'Could not read file: ' + err.message };
