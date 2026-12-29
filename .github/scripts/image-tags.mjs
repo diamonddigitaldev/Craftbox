@@ -1,10 +1,17 @@
 // Works out which Docker tags a release gets. A tag that moves only ever moves
-// to a higher version, so a late fix to an old line (1.2.4 after 1.3.0) or a
-// re-run of an old release can't pull anyone back.
+// to a higher version, so a late fix to an old line can't pull anyone back.
+//
+// A release runs the workflow in its own tag, and 1.3.1 and earlier don't have
+// this. Copy this script and docker-image.yml to an old line before releasing
+// from it, and never re-run the publish job of 1.3.1 or earlier: either one
+// would move "latest" back.
 //
 //   latest, X, X.Y   the newest stable release, of all or of that line
 //   beta             the newest beta or stable release
 //   alpha, next      the newest release of any kind
+//
+// It goes by published releases, not images. If a newer release's image failed,
+// re-run that release to move the tags.
 //
 // Reads the release's version from TAG and every published release's tag from
 // stdin, one a line. Prints the tags, one a line.
