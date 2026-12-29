@@ -39,7 +39,7 @@ const { normalizeGroupName, getGroupColor, getStoredGroupColor, setGroupColor, p
 const { MC_VERSION_RE, isReleaseVersion } = require('../../utils/mcVersion');
 const { pickLatestBuild, compareBuilds } = require('../../mc/serverTypes/_channels');
 const {
-    isEditableFile, listDirectory, safeEntryName, newNameError,
+    isEditableFile, survivesEditing, listDirectory, safeEntryName, newNameError,
     readTextWindow, parseReadWindow, MAX_TEXT_BYTES
 } = require('../../utils/fileBrowser');
 const { readConsoleTail } = require('../../utils/consoleLog');
@@ -3339,6 +3339,9 @@ router.post('/servers/:id/edit-file', async (req, res) => {
     try {
         const content = req.body.content || '';
         if (Buffer.byteLength(content, 'utf8') > MAX_TEXT_BYTES) return sendTooLarge(res);
+        if (!survivesEditing(targetPath)) {
+            return res.status(400).json({ error: 'This file is not text and cannot be edited.' });
+        }
 
         fs.writeFileSync(targetPath, content, 'utf8');
         log('info', `File edited: ${filePath} on server ${server.name} (${id})`);

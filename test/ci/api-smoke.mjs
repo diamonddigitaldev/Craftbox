@@ -276,6 +276,8 @@ if (id) {
         assertStatus(await api('POST', `/servers/${id}/files/mkdir`, { name: 'ci-large', pad: large }), 413, 'another route');
         assertStatus(await save(anon, nearly), 401, 'signed out');
         assertStatus(await save(apiClient('cbx_wrong'), nearly), 401, 'a wrong API key');
+        // Too big even for the save route, so a 413 here would mean it was read before the sign-in check
+        assertStatus(await save(anon, 'a'.repeat(40 * 1024 * 1024)), 401, 'signed out, 40 MB');
         const noToken = await session.api('POST', `/servers/${id}/edit-file`, { filePath: 'ci-large.txt', content: large }, { csrf: null });
         assertStatus(noToken, 403, 'no CSRF token');
         await matches(escapes, 'the file after refused requests');
@@ -284,6 +286,19 @@ if (id) {
         assertStatus(inBody, 200, 'CSRF token in the body');
         await matches(large, 'the save with its token in the body');
         assertStatus(await api('POST', `/servers/${id}/files/delete`, { path: 'ci-large.txt' }), 200, 'delete');
+    });
+    await run.step('won\'t edit a file that isn\'t text all the way through', async () => {
+        const original = Buffer.concat([Buffer.from('plain text\n'.repeat(20_000)), Buffer.from([0xe9]), Buffer.from('\nmore text\n')]);
+        const form = new FormData();
+        form.append('files', new Blob([original]), 'ci-latin1.txt');
+        assertStatus(await api('POST', `/servers/${id}/files/upload`, form), 200, 'upload');
+        assert((await page(`/servers/${id}/edit-file?path=ci-latin1.txt`)).status === 400, 'the editor opened it');
+        const res = await api('POST', `/servers/${id}/edit-file`, { filePath: 'ci-latin1.txt', content: 'replaced\n' });
+        assertStatus(res, 400, 'save');
+        assert(res.body?.error === 'This file is not text and cannot be edited.', res.text);
+        const read = await api('GET', `/servers/${id}/file?path=ci-latin1.txt`);
+        assert(read.body.file.size === original.length, `the file changed: ${read.body.file.size} bytes`);
+        assertStatus(await api('POST', `/servers/${id}/files/delete`, { path: 'ci-latin1.txt' }), 200, 'delete');
     });
     await run.step('refuses paths outside the server directory', async () => {
         assertStatus(await api('GET', `/servers/${id}/file?path=../../craftbox.sqlite`), 403, 'traversal');

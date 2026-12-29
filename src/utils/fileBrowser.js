@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { isUtf8 } = require('buffer');
 const { formatSize } = require('./resourceStats');
 
 // Extensions we treat as text when we cannot read the file to find out — it
@@ -146,6 +147,22 @@ function isEditableFile(filePath) {
     // the caller is about to write text into, so let any non-binary extension
     // through; one that exists but will not open falls back to the list.
     return !fs.existsSync(filePath) || TEXT_EXTENSIONS.has(ext);
+}
+
+/**
+ * Whether a file would come through the editor unchanged: UTF-8 with no NUL
+ * bytes from start to end. isEditableFile only reads the first few KB, which is
+ * enough for a listing, but a stray byte further in would be replaced on save.
+ *
+ * @param {string} filePath - absolute path
+ * @returns {boolean} true for a file that doesn't exist yet, and for one over
+ *   MAX_TEXT_BYTES, which the editor never opens
+ */
+function survivesEditing(filePath) {
+    const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+    if (!stat || stat.size > MAX_TEXT_BYTES) return true;
+    const buf = fs.readFileSync(filePath);
+    return isUtf8(buf) && !buf.includes(0);
 }
 
 /**
@@ -331,6 +348,6 @@ function listDirectory(dir) {
 
 module.exports = {
     TEXT_EXTENSIONS, BINARY_EXTENSIONS, MAX_TEXT_BYTES,
-    looksLikeText, isEditableFile, readTextWindow, parseReadWindow,
+    looksLikeText, isEditableFile, survivesEditing, readTextWindow, parseReadWindow,
     listDirectory, safeEntryName, newNameError
 };
