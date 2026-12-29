@@ -99,6 +99,29 @@ img {
         text-box: trim-both cap alphabetic;
         padding-block: calc((1lh - 1cap) / 2);
     }
+
+    /* The browser draws text and icons on whole pixels, rounding each by
+       itself. Below a height such as 28.8px they can round apart, so the
+       heights that aren't whole pixels are made whole. */
+    h1, h2, h3, h4, h5, h6 {
+        line-height: round(1.2em, 1px);
+    }
+
+    [style*="font-size: 0.65rem"],
+    [style*="font-size: 0.8rem"],
+    [style*="font-size: 0.85rem"],
+    [style*="font-size: 0.9rem"] {
+        line-height: round(1.5em, 1px);
+    }
+
+    /* The label's own height comes out 0.02px short, which adds up over a page of cards. */
+    .card-header > .icon-label {
+        min-height: 1lh;
+    }
+
+    .badge {
+        padding-block: round(0.35em, 1px);
+    }
 }
 
 /* Holds an icon level with the first line of text that wraps. */
