@@ -20,6 +20,7 @@ const ServerManager = require('./mc/ServerManager');
 const { setEventBroadcaster } = require('./utils/eventLogger');
 const BackupScheduler = require('./mc/BackupScheduler');
 const StatsCollector = require('./utils/StatsCollector');
+const { isFileSave } = require('./middleware/fileSaveBody');
 const mountRoutes = require('./routes');
 
 const rawPort = process.env.PORT;
@@ -126,7 +127,11 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         app.use(securityHeaders);
 
         // Body parsing
-        app.use(express.json());
+        // Saving from the file editor takes a far bigger body than anything else,
+        // so that route reads its own once the request is past sign-in and CSRF
+        // (see routes/api-v1/servers.js).
+        const parseJson = express.json();
+        app.use((req, res, next) => (isFileSave(req) ? next() : parseJson(req, res, next)));
         app.use(express.urlencoded({ extended: false }));
 
         // Session (backed by quick.db with 1-hour expiry)

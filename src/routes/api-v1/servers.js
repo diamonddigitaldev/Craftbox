@@ -30,6 +30,7 @@ const { getContentType } = require('../../utils/contentType');
 const { copyModEnvMap, setModEnvMap, getModEnvMap } = require('../../utils/modEnvironment');
 const { isZipFile, cleanupTempFiles } = require('../../utils/uploadSafety');
 const { createDgupRouter, multerShim } = require('../../middleware/dgup');
+const { parseFileSave, sendTooLarge } = require('../../middleware/fileSaveBody');
 const { syncServerConfig } = require('../../mc/syncServerConfig');
 const { STATES } = require('../../mc/stateMachine');
 const { isPathInside } = require('../../utils/pathSafety');
@@ -3314,7 +3315,7 @@ router.get('/servers/:id/export', async (req, res) => {
 });
 
 // POST /servers/:id/edit-file — Save a text file in the server directory
-router.post('/servers/:id/edit-file', async (req, res) => {
+router.post('/servers/:id/edit-file', parseFileSave, async (req, res) => {
     const id = req.params.id;
     const server = await loadServerOr404(req, res);
     if (!server) return;
@@ -3337,6 +3338,8 @@ router.post('/servers/:id/edit-file', async (req, res) => {
 
     try {
         const content = req.body.content || '';
+        if (Buffer.byteLength(content, 'utf8') > MAX_TEXT_BYTES) return sendTooLarge(res);
+
         fs.writeFileSync(targetPath, content, 'utf8');
         log('info', `File edited: ${filePath} on server ${server.name} (${id})`);
 

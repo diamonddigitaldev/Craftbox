@@ -164,7 +164,7 @@ The [WebSocket](#websocket-protocol) is the live feed, but it does not accept be
 | POST | `/servers/:id/advertisedip` | Set the address shown on the status page. Body: `{value}` |
 | POST | `/servers/:id/motd` | Set the MOTD. Body: `{motd}` |
 | POST | `/servers/:id/properties` | Update `server.properties`. Body: an object keyed by property name, plus an optional `backup` flag (reserved — never written as a property). A partial update: properties left out keep their current value, and keys not already in the file are ignored. Toggles take `true`/`false` (boolean or string) — anything else is `400`. `gamemode` and `difficulty` take names, written as the numbers a server before Minecraft 1.14 reads (see `POST /servers`). With `backup: true` see [Restore-point backups](#restore-point-backups) — returns `202` instead of `{"success": true, "warnings": [...]}` (see [Shared ports](#shared-ports)) |
-| POST | `/servers/:id/edit-file` | Save a text file inside the server directory. Body: `{filePath, content}`. `403` on path traversal, `400` if the target is not text (see [Text vs binary](#files)) |
+| POST | `/servers/:id/edit-file` | Save a text file inside the server directory. Body: `{filePath, content}`. `403` on path traversal, `400` if the target is not text (see [Text vs binary](#files)), `413` if `content` is over 5 MB |
 
 ### World Type
 

@@ -31,7 +31,7 @@ async function readProperties(api, id) {
 
 const run = createRunner('API smoke test');
 await waitForPanel();
-const { key, page } = await bootstrapPanel();
+const { key, page, session } = await bootstrapPanel();
 const api = apiClient(key);
 const anon = apiClient(null);
 let latest = null;
@@ -245,6 +245,41 @@ if (id) {
         assert(list.body.files.map((f) => f.name).join() === 'renamed.txt', `listing ${JSON.stringify(list.body.files.map((f) => f.name))}`);
         assertStatus(await api('POST', `/servers/${id}/files/delete`, { path: 'ci-dir' }), 200, 'delete dir');
         assertStatus(await api('GET', `/servers/${id}/files?path=ci-dir`), 404, 'deleted dir');
+    });
+    await run.step('saves files up to 5 MB, and no other large body', async () => {
+        const limit = 5 * 1024 * 1024;
+        const tooBig = 'This file is over the 5 MB limit.';
+        const save = (client, content) => client('POST', `/servers/${id}/edit-file`, { filePath: 'ci-large.txt', content });
+        const matches = async (content, what) => {
+            const read = await api('GET', `/servers/${id}/file?path=ci-large.txt`);
+            assertStatus(read, 200, `read ${what}`);
+            assert(read.body.file.content === content, `${what} read back different, ${read.body.file.size} bytes`);
+        };
+
+        // Every character here is longer in JSON than in the file
+        const line = 'say "hi" \\ \x1b[31mred\x1b[0m é\n';
+        const nearly = line.repeat(Math.floor((limit - 1) / Buffer.byteLength(line)));
+        assertStatus(await save(api, nearly), 200, 'just under 5 MB');
+        await matches(nearly, 'just under 5 MB');
+        const escapes = '\x1b'.repeat(limit);
+        assertStatus(await save(api, escapes), 200, '5 MB of escape codes');
+        await matches(escapes, '5 MB of escape codes');
+
+        for (const [what, content] of [['a byte over', 'a'.repeat(limit + 1)], ['40 MB', 'a'.repeat(40 * 1024 * 1024)]]) {
+            const res = await save(api, content);
+            assertStatus(res, 413, what);
+            assert(res.body?.error === tooBig, `${what}: ${res.text.slice(0, 200)}`);
+        }
+        await matches(escapes, 'the file after refused saves');
+
+        const large = 'a'.repeat(200 * 1024);
+        assertStatus(await api('POST', `/servers/${id}/files/mkdir`, { name: 'ci-large', pad: large }), 413, 'another route');
+        assertStatus(await save(anon, nearly), 401, 'signed out');
+        assertStatus(await save(apiClient('cbx_wrong'), nearly), 401, 'a wrong API key');
+        const noToken = await session.api('POST', `/servers/${id}/edit-file`, { filePath: 'ci-large.txt', content: large }, { csrf: null });
+        assertStatus(noToken, 403, 'no CSRF token');
+        await matches(escapes, 'the file after refused requests');
+        assertStatus(await api('POST', `/servers/${id}/files/delete`, { path: 'ci-large.txt' }), 200, 'delete');
     });
     await run.step('refuses paths outside the server directory', async () => {
         assertStatus(await api('GET', `/servers/${id}/file?path=../../craftbox.sqlite`), 403, 'traversal');
