@@ -24,7 +24,7 @@ curl -H "Authorization: Bearer cbx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" 
 - Keys start with `cbx_` and are shown **once** at creation. Only a SHA-256 hash is stored.
 - Bearer requests **do not need CSRF tokens** — calls are stateless, no cookies required.
 - Keys have **no scopes and no expiry**; a key grants the same access as the account that created it. Revoke keys you no longer use.
-- The key-management endpoints themselves (`/account/apikeys`) reject bearer auth — managing keys requires an interactive login session, so a leaked key cannot mint or delete keys.
+- The key-management endpoints themselves (`/account/apikeys`) reject bearer auth. Managing keys requires an interactive, signed-in session, so a leaked key cannot mint or delete keys.
 
 Failed authentication returns `401 {"error": "unauthorized"}`.
 

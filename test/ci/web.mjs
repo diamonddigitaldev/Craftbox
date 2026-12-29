@@ -395,7 +395,7 @@ await run.step('refuses a sign-in after five failed ones inside 15 minutes, even
     assert(remaining === 0, `the limit ran out with ${remaining} attempts left`);
     const res = await visitor.post('/login', CI_USER);
     assert(res.status === 429 && title(res.text) === 'Too Many Requests | Craftbox', `right password: ${res.status} "${title(res.text)}"`);
-    assert(res.text.includes('Too many login attempts'), 'no explanation on the page');
+    assert(res.text.includes('Too many sign-in attempts'), 'no explanation on the page');
     assertStatus(await session.get('/dashboard'), 200, 'a session already signed in is unaffected');
 });
 
