@@ -79,7 +79,7 @@ const _gate = 'stopped crashed'; %>
                                                     data-server-type="<%= server.serverType || 'vanilla' %>"
                                                     data-current-version="<%= server.version %>">
                                                 <div class="form-text">
-                                                    <span data-show-when="<%= _gate %>"<%- _canChangeJar ? '' : ' class="d-none"' %>>Only upgrades are permitted — downgrades are not allowed.</span>
+                                                    <span data-show-when="<%= _gate %>"<%- _canChangeJar ? '' : ' class="d-none"' %>>You can upgrade the version, but not downgrade it.</span>
                                                     <span data-hide-when="<%= _gate %>"<%- _canChangeJar ? ' class="d-none"' : '' %>>Stop the server to change the version.</span>
                                                 </div>
                                             </div>
@@ -133,7 +133,7 @@ const _gate = 'stopped crashed'; %>
                                         <select class="form-select" id="levelType" name="levelType">
                                             <%# A value the list doesn't know (a modpack's own world type) stays selected rather than being saved over %>
                                             <% if (!worldTypes.some(function(t) { return t.value === currentLevelType; })) { %>
-                                                <option value="<%= currentLevelType %>" selected><%= currentLevelType %> (current)</option>
+                                                <option value="<%= currentLevelType %>" selected><%= currentLevelType %> (Current)</option>
                                             <% } %>
                                             <% worldTypes.forEach(function(t) { %>
                                                 <option value="<%= t.value %>" <%= t.value === currentLevelType ? 'selected' : '' %>><%= t.label %></option>
@@ -255,8 +255,7 @@ const _gate = 'stopped crashed'; %>
                                 </button>
                             </div>
                             <p class="text-body-secondary mb-0" style="font-size: 0.8rem;">
-                                The icon shown in the Minecraft server list. PNG only, max 20 MB — will be resized to
-                                64&times;64 automatically.
+                                Shown in the Minecraft server list. PNG, up to 20 MB, resized to 64&times;64.
                             </p>
                             <div id="icon-status" class="mt-2 small"></div>
                         </div>
@@ -402,7 +401,7 @@ const _gate = 'stopped crashed'; %>
                                 <small class="text-body-secondary d-block mb-3">
                                     <strong>Public</strong>: Server appears on the <a href="/status"
                                         target="_blank">/status</a> page for anyone to see.<br>
-                                    <strong>Unlisted</strong> (default): Only accessible via its <a
+                                    <strong>Unlisted</strong> (Default): Only accessible via its <a
                                         href="/status/<%= server.id %>" target="_blank">direct link</a>.
                                 </small>
                                 <div>
@@ -582,11 +581,8 @@ const _gate = 'stopped crashed'; %>
                                                 <span class="icon-label">Export / Transfer</span>
                                             </h6>
                                             <p class="text-body-secondary mb-3" style="font-size: 0.85rem;">
-                                                Download this server as a .cbx transfer archive that can be imported on
-                                                another Craftbox instance. Server files and Craftbox settings are
-                                                always included. The archive is packed before the download starts, so
-                                                the browser can show its size and progress — expect a wait on a large
-                                                server.
+                                                Download this server's files and settings as a .cbx archive, to import
+                                                on another Craftbox instance. A large server takes a while to pack.
                                             </p>
                                             <div id="export-controls" data-server-id="<%= server.id %>">
                                                 <div class="form-check mb-2">

@@ -12,14 +12,14 @@ const displayVersion = (server.serverType || 'vanilla') === 'custom'
 
 // Crash-footer message. A failed provision has no exit code (and is being
 // auto-removed) — show its reason; a real crash shows the exit code only when
-// one exists, so the footer never dangles an empty "Exit code:".
-let crashFooterText = 'Server crashed';
+// one exists, so the footer never dangles an empty "Exit Code".
+let crashFooterText = 'Server Crashed';
 if (server.crashReason && (server.crashReason.startsWith('Provisioning failed') || server.crashReason.startsWith('Modpack install failed'))) {
     crashFooterText = 'Setup failed: ' + server.crashReason.replace(/^(Provisioning failed|Modpack install failed): /, '');
 } else {
-    if (server.crashReason === 'oom') crashFooterText += ' (Out of Memory)';
-    if (server.crashReason === 'signal') crashFooterText += ' (Process Killed)';
-    if (server.exitCode != null) crashFooterText += ' — Exit code: ' + server.exitCode;
+    if (server.crashReason === 'oom') crashFooterText += ' · Out of Memory';
+    if (server.crashReason === 'signal') crashFooterText += ' · Process Killed';
+    if (server.exitCode != null) crashFooterText += ' · Exit Code ' + server.exitCode;
 }
 %>
 <div class="col-md-6 col-xl-4 mb-4">

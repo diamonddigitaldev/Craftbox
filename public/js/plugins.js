@@ -482,7 +482,7 @@
                 // with request-body caps), merging the per-file results.
                 for (var j = 0; j < jarFiles.length; j++) {
                     var file = jarFiles[j];
-                    var prefix = (jarFiles.length > 1 ? (j + 1) + ' of ' + jarFiles.length + ' — ' : '') + file.name;
+                    var prefix = (jarFiles.length > 1 ? (j + 1) + ' of ' + jarFiles.length + ' · ' : '') + file.name;
                     showOverlay('Uploading ' + uploadLabel + '...', prefix);
                     var result = await uploadFile('/api/v1/servers/' + serverId + '/plugins/upload', file, {
                         fieldName: 'files',
@@ -530,7 +530,7 @@
         } else if (uploadedCount === 0) {
             showToast(rejectedCount === 1
                 ? 'File rejected: ' + ((rejected[0] && rejected[0].reason) || 'not a valid JAR') + '.'
-                : 'No files uploaded — all ' + rejectedCount + ' were rejected.', 'danger');
+                : 'All ' + rejectedCount + ' files were rejected.', 'danger');
         } else if (rejectedCount > 0) {
             showToast(uploadedCount + ' ' + noun + ' uploaded' + replacedNote
                 + ', ' + rejectedCount + ' rejected.', 'warning');
@@ -848,7 +848,7 @@
             var nameEl = document.createElement('span');
             nameEl.className = 'fw-semibold text-truncate';
             nameEl.style.minWidth = '0';
-            nameEl.textContent = hit.title || '(untitled)';
+            nameEl.textContent = hit.title || 'Untitled';
             nameRow.appendChild(nameEl);
             if (hit.author) {
                 var authorEl = document.createElement('small');

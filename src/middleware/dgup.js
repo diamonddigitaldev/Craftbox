@@ -348,7 +348,7 @@ function createDgupRouter(spec, handler) {
         session.partPath = null; // the handler owns (and deletes) finalPath now
 
         log('info', `Chunked upload ${uploadId} complete: "${session.filename}" assembled `
-            + `(${(session.totalSize / (1024 * 1024)).toFixed(1)} MB) — running ${spec.routeKey} handler`);
+            + `(${(session.totalSize / (1024 * 1024)).toFixed(1)} MB), running ${spec.routeKey} handler`);
 
         const fileObj = {
             fieldname: spec.field,

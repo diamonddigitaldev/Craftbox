@@ -595,7 +595,7 @@ router.post('/servers/:id/upgrade-jar', async (req, res) => {
 
     if (type === 'custom') {
         if (!targetUrl) {
-            return res.status(400).json({ error: 'Custom servers upgrade by URL — provide jarUrl.' });
+            return res.status(400).json({ error: 'Custom servers upgrade by URL. Provide jarUrl.' });
         }
         try {
             const parsed = new URL(targetUrl);
@@ -1204,7 +1204,7 @@ router.post('/servers', async (req, res) => {
         }
 
         copyDefaultIcon(id);
-        log('info', `Creating server "${trimmedName}" (${id}) — ${type} ${type === 'custom' ? '' : versionStr}`);
+        log('info', `Creating server "${trimmedName}" (${id}), ${type} ${type === 'custom' ? '' : versionStr}`);
 
         // Record the server in DB up front in PROVISIONING state. The user will be
         // redirected to /servers/:id and can subscribe via WebSocket while the jar
@@ -1982,7 +1982,7 @@ const importServerHandler = async (req, res) => {
             + `${zipEntries['backups.json'] ? ', with backups' : ''}`
             + `${zipEntries['events.json'] ? ', with events' : ''}`
             + `${finalId === String(source.id).toLowerCase() ? '' : ` (re-keyed from ${source.id})`}`
-            + ` — extracting in background`);
+            + `, extracting in background`);
         notifyDashboard(req);
         res.status(201).json({ success: true, server: publicServer(importedServer), warnings });
 
@@ -3262,7 +3262,7 @@ router.get('/servers/:id/export', async (req, res) => {
             estimatedBytes += backups.reduce((sum, b) => sum + (Number(b.size) || 0), 0);
         }
 
-        log('info', `Exporting server "${server.name}" (${server.id}) — backups: ${includeBackups} (${backups.length}), events: ${includeEvents} (${events.length}), startAfter: ${startAfter}`);
+        log('info', `Exporting server "${server.name}" (${server.id}), backups: ${includeBackups} (${backups.length}), events: ${includeEvents} (${events.length}), startAfter: ${startAfter}`);
 
         // A .cbx transfer archive is a zip container with a Craftbox manifest at
         // its root. The dedicated media type stops browsers from "correcting"
@@ -3300,7 +3300,7 @@ router.get('/servers/:id/export', async (req, res) => {
         // Only a delivered archive counts as an export: an abandoned download
         // leaves the server stopped, exactly as it was before the click.
         if (res.writableFinished) {
-            log('info', `Export of "${server.name}" (${server.id}) completed — ${formatSize(sent)} sent`);
+            log('info', `Export of "${server.name}" (${server.id}) completed, ${formatSize(sent)} sent`);
             startServerAfterExport();
         }
     } catch (err) {

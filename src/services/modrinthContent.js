@@ -212,7 +212,7 @@ async function installProject(ctx, pid, wantedVersionId, depth) {
             e.httpStatus = 404;
             throw e;
         }
-        log('warn', `Modrinth install for ${server.id}: no compatible version of dependency ${pid} — skipped.`);
+        log('warn', `Modrinth install for ${server.id}: no compatible version of dependency ${pid}, skipped.`);
         return;
     }
 
@@ -223,7 +223,7 @@ async function installProject(ctx, pid, wantedVersionId, depth) {
             e.httpStatus = 400;
             throw e;
         }
-        log('warn', `Modrinth install for ${server.id}: dependency ${pid} has no .jar file — skipped.`);
+        log('warn', `Modrinth install for ${server.id}: dependency ${pid} has no .jar file, skipped.`);
         return;
     }
 
