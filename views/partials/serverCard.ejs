@@ -94,7 +94,7 @@ if (server.crashReason && (server.crashReason.startsWith('Provisioning failed') 
         </div>
         <div class="card-footer d-flex align-items-center gap-1 bg-danger bg-opacity-10 text-danger small server-crash-footer<%= server.state === 'crashed' ? '' : ' d-none' %>">
             <span class="material-icons-outlined" style="font-size: 1rem;">warning</span>
-            <span class="icon-label"><%= crashFooterText %></span>
+            <span class="icon-label text-break"><%= crashFooterText %></span>
         </div>
     </div>
 </div>

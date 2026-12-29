@@ -186,7 +186,7 @@
         iconSpan.textContent = eventIcons[eventType] || 'info';
 
         var body = document.createElement('div');
-        body.className = 'flex-grow-1';
+        body.className = 'icon-label flex-grow-1';
         var msgSpan = document.createElement('span');
         msgSpan.textContent = message;
         body.appendChild(msgSpan);
