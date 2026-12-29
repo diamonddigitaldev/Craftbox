@@ -24,7 +24,7 @@ await waitForPanel();
 
 const anon = createSession();
 const title = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&amp;/g, '&');
-const flash = (html) => /text-bg-danger[\s\S]*?<\/span>\s*([^<]+?)\s*<\/div>/.exec(html)?.[1];
+const flash = (html) => /text-bg-danger[\s\S]*?class="icon-label">\s*([^<]+?)\s*</.exec(html)?.[1];
 const sidOf = (cookie) => /connect\.sid=([^;]+)/.exec(cookie)?.[1];
 
 console.log('Before setup');
