@@ -18,9 +18,10 @@ test('finds the text in a template, and not its comments or icons', () => {
     const page = [
         '<%# not this %><!-- or this -->',
         '<a href="/x" title="Tip"><span class="material-icons-outlined">login</span> Words</a>',
-        '<%= open ? \'Yes\' : name %>'
+        '<%= open ? \'Yes\' : name %>',
+        '<td>Name</td><td>—</td>'
     ].join('\n');
-    assert.deepEqual(texts(ejsStrings(page)).sort(), ['Tip', 'Words', 'Yes']);
+    assert.deepEqual(texts(ejsStrings(page)).sort(), ['Name', 'Tip', 'Words', 'Yes', '—']);
 });
 
 test('reads the panel\'s own text', () => {
@@ -48,7 +49,7 @@ test('has no em dashes, except alone in an empty table cell', () => {
     assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
 });
 
-test('starts text in brackets with a capital', () => {
+test('starts a label in brackets with a capital', () => {
     const wrong = uiStrings().filter(({ text }) => /(?:^|\s)\((?:current|default|untitled|optional|recommended|unknown)\b/.test(text));
     assert.deepEqual(wrong.map(({ where, text }) => `${where}: ${text}`), []);
 });
