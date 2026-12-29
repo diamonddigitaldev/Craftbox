@@ -279,6 +279,10 @@ if (id) {
         const noToken = await session.api('POST', `/servers/${id}/edit-file`, { filePath: 'ci-large.txt', content: large }, { csrf: null });
         assertStatus(noToken, 403, 'no CSRF token');
         await matches(escapes, 'the file after refused requests');
+        // The token can go in the body instead of the header
+        const inBody = await session.api('POST', `/servers/${id}/edit-file`, { _csrf: session.csrf, filePath: 'ci-large.txt', content: large }, { csrf: null });
+        assertStatus(inBody, 200, 'CSRF token in the body');
+        await matches(large, 'the save with its token in the body');
         assertStatus(await api('POST', `/servers/${id}/files/delete`, { path: 'ci-large.txt' }), 200, 'delete');
     });
     await run.step('refuses paths outside the server directory', async () => {
