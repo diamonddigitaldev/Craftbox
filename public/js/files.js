@@ -53,7 +53,7 @@
         var td = document.createElement('td');
         var icon = document.createElement('span');
         icon.className = 'material-icons-outlined text-body-secondary';
-        icon.style.fontSize = '1.2rem';
+        icon.style.fontSize = '1.25rem';
         icon.textContent = name;
         td.appendChild(icon);
         return td;
@@ -472,7 +472,7 @@
                 if (!pendingDelete) return;
 
                 confirmDeleteBtn.disabled = true;
-                confirmDeleteBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Deleting...';
+                confirmDeleteBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Deleting...</span>';
 
                 function done() {
                     confirmDeleteBtn.disabled = false;
@@ -563,7 +563,7 @@
                 }
 
                 confirmRenameBtn.disabled = true;
-                confirmRenameBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Renaming...';
+                confirmRenameBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Renaming...</span>';
 
                 try {
                     var res = await apiFetch('/api/v1/servers/' + serverId + '/files/rename', {
@@ -641,7 +641,7 @@
             }
 
             confirmBtn.disabled = true;
-            confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Creating...';
+            confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Creating...</span>';
 
             function failed(message) {
                 showToast(message, 'danger');

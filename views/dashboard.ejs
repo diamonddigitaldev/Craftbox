@@ -5,20 +5,20 @@
 <div class="d-flex flex-column flex-md-row justify-content-md-between align-items-start align-items-md-center gap-2 mb-4">
     <h4 class="mb-0 d-flex align-items-center gap-2">
         <span class="material-icons-outlined">dns</span>
-        Servers
+        <span class="icon-label">Servers</span>
     </h4>
     <div class="d-flex flex-wrap gap-2">
         <a href="/modpacks" class="btn btn-outline-light btn-sm text-nowrap d-flex align-items-center gap-1">
             <span class="material-icons-outlined" style="font-size: 1rem;">widgets</span>
-            Create from modpack...
+            <span class="icon-label">Create from modpack...</span>
         </a>
         <button type="button" class="btn btn-outline-light btn-sm text-nowrap d-flex align-items-center gap-1" id="import-server-btn">
             <span class="material-icons-outlined" style="font-size: 1rem;">upload</span>
-            Import
+            <span class="icon-label">Import</span>
         </button>
         <a href="/servers/create" class="btn btn-success btn-sm text-nowrap d-flex align-items-center gap-1">
             <span class="material-icons-outlined" style="font-size: 1rem;">add</span>
-            New Server
+            <span class="icon-label">New Server</span>
         </a>
     </div>
 </div>
@@ -83,7 +83,7 @@
         <p class="text-body-secondary mb-4">Create your first Minecraft server to get started.</p>
         <a href="/servers/create" class="btn btn-success btn-lg d-inline-flex align-items-center gap-2">
             <span class="material-icons-outlined">add</span>
-            New Server
+            <span class="icon-label">New Server</span>
         </a>
     </div>
 <% } %>
@@ -95,7 +95,7 @@
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined">upload</span>
-                    Import Server
+                    <span class="icon-label">Import Server</span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -115,7 +115,7 @@
                 <button type="button" class="btn btn-success btn-sm d-flex align-items-center gap-1"
                     id="import-confirm" disabled>
                     <span class="material-icons-outlined" style="font-size: 1rem;">upload</span>
-                    Import
+                    <span class="icon-label">Import</span>
                 </button>
             </div>
         </div>
@@ -129,7 +129,7 @@
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-success">widgets</span>
-                    Create Server from Modpack
+                    <span class="icon-label">Create Server from Modpack</span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -137,7 +137,7 @@
                 <div class="modal-body">
                     <p class="text-body-secondary d-flex align-items-center gap-2 mb-3" style="font-size: 0.85rem;">
                         <span class="material-icons-outlined" style="font-size: 1rem;">upload_file</span>
-                        <span class="text-truncate" id="mrpack-drop-filename"></span>
+                        <span class="icon-label text-truncate" id="mrpack-drop-filename"></span>
                     </p>
                     <div class="mb-3">
                         <label for="mrpack-name" class="form-label required-star">Server Name</label>
@@ -175,7 +175,7 @@
                     <button type="submit" class="btn btn-success btn-sm d-flex align-items-center gap-1"
                         id="mrpack-create-confirm" data-validate-required disabled>
                         <span class="material-icons-outlined" style="font-size: 1rem;">add</span>
-                        Create Server
+                        <span class="icon-label">Create Server</span>
                     </button>
                 </div>
             </form>

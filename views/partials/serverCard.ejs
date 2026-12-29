@@ -33,30 +33,30 @@ if (server.crashReason && (server.crashReason.startsWith('Provisioning failed') 
                     </h5>
                     <small class="text-body-secondary d-flex align-items-center gap-1">
                         <img src="/img/server-types/<%= server.serverType || 'vanilla' %>.svg" alt="" class="server-type-logo">
-                        <%= (server.serverType || 'vanilla').charAt(0).toUpperCase() + (server.serverType || 'vanilla').slice(1) %> <%= displayVersion %>
+                        <span class="icon-label"><%= (server.serverType || 'vanilla').charAt(0).toUpperCase() + (server.serverType || 'vanilla').slice(1) %> <%= displayVersion %></span>
                     </small>
                 </div>
                 <span class="badge bg-<%= color %> d-flex align-items-center gap-1 server-state-badge">
-                    <span class="material-icons-outlined" style="font-size: 0.9rem;"><%= icon %></span>
-                    <span class="server-state-text"><%= displayName %></span>
+                    <span class="material-icons-outlined" style="font-size: 0.875rem;"><%= icon %></span>
+                    <span class="icon-label server-state-text"><%= displayName %></span>
                 </span>
             </div>
             <div class="d-flex flex-wrap gap-3 text-body-secondary mb-3" style="font-size: 0.85rem;">
                 <span class="d-flex align-items-center gap-1">
                     <span class="material-icons-outlined" style="font-size: 1rem;">lan</span>
-                    Port <%= server.port %>
+                    <span class="icon-label">Port <%= server.port %></span>
                 </span>
                 <span class="d-flex align-items-center gap-1">
                     <span class="material-icons-outlined" style="font-size: 1rem;">memory</span>
-                    <%= server.memory %> MB
+                    <span class="icon-label"><%= server.memory %> MB</span>
                 </span>
                 <span class="d-flex align-items-center gap-1">
                     <span class="material-icons-outlined" style="font-size: 1rem;">people</span>
-                    <span class="card-stat-players">0</span> online
+                    <span class="icon-label"><span class="card-stat-players">0</span> online</span>
                 </span>
                 <span class="d-flex align-items-center gap-1">
                     <span class="material-icons-outlined" style="font-size: 1rem;">schedule</span>
-                    <span class="card-stat-uptime">--</span>
+                    <span class="icon-label card-stat-uptime">--</span>
                 </span>
             </div>
             <div class="server-actions" data-server-id="<%= server.id %>">
@@ -65,36 +65,36 @@ if (server.crashReason && (server.crashReason.startsWith('Provisioning failed') 
                         <button type="button"
                             class="btn btn-success btn-sm d-flex align-items-center gap-1 server-action-btn server-action-start<%= ['stopped', 'crashed'].includes(server.state) ? '' : ' d-none' %>"
                             data-action="start">
-                            <span class="material-icons-outlined" style="font-size: 1rem;">play_arrow</span> Start
+                            <span class="material-icons-outlined" style="font-size: 1rem;">play_arrow</span> <span class="icon-label">Start</span>
                         </button>
                         <button type="button"
                             class="btn btn-warning btn-sm d-flex align-items-center gap-1 server-action-btn server-action-stop<%= ['running', 'starting'].includes(server.state) ? '' : ' d-none' %>"
                             data-action="stop">
-                            <span class="material-icons-outlined" style="font-size: 1rem;">stop</span> Stop
+                            <span class="material-icons-outlined" style="font-size: 1rem;">stop</span> <span class="icon-label">Stop</span>
                         </button>
                         <button type="button"
                             class="btn btn-info btn-sm d-flex align-items-center gap-1 server-action-btn server-action-restart<%= server.state === 'running' ? '' : ' d-none' %>"
                             data-action="restart">
-                            <span class="material-icons-outlined" style="font-size: 1rem;">restart_alt</span> Restart
+                            <span class="material-icons-outlined" style="font-size: 1rem;">restart_alt</span> <span class="icon-label">Restart</span>
                         </button>
                     </div>
                     <div class="d-flex flex-wrap gap-2 server-actions-secondary">
                         <% if (cardGroupNames) { %>
                         <button type="button"
                             class="btn btn-outline-light btn-sm d-flex align-items-center gap-1 add-group-btn">
-                            <span class="material-icons-outlined" style="font-size: 1rem;">drive_file_move</span> Group
+                            <span class="material-icons-outlined" style="font-size: 1rem;">drive_file_move</span> <span class="icon-label">Group</span>
                         </button>
                         <% } %>
                         <a href="/servers/<%= server.id %>" class="btn btn-outline-light btn-sm d-flex align-items-center gap-1">
-                            <span class="material-icons-outlined" style="font-size: 1rem;">settings</span> Manage
+                            <span class="material-icons-outlined" style="font-size: 1rem;">settings</span> <span class="icon-label">Manage</span>
                         </a>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="card-footer bg-danger bg-opacity-10 text-danger small server-crash-footer<%= server.state === 'crashed' ? '' : ' d-none' %>">
-            <span class="material-icons-outlined align-middle me-1" style="font-size: 1rem;">warning</span>
-            <%= crashFooterText %>
+        <div class="card-footer d-flex align-items-center gap-1 bg-danger bg-opacity-10 text-danger small server-crash-footer<%= server.state === 'crashed' ? '' : ' d-none' %>">
+            <span class="material-icons-outlined" style="font-size: 1rem;">warning</span>
+            <span class="icon-label"><%= crashFooterText %></span>
         </div>
     </div>
 </div>

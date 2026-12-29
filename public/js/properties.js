@@ -4,7 +4,7 @@
     if (!form) return;
     var serverId = form.dataset.serverId;
     var backupCheck = document.getElementById('saveBackup');
-    var SAVE_BTN_HTML = '<span class="material-icons-outlined" style="font-size: 1.2rem;">save</span> Save Properties';
+    var SAVE_BTN_HTML = '<span class="material-icons-outlined" style="font-size: 1.25rem;">save</span> <span class="icon-label">Save Properties</span>';
 
     form.addEventListener('submit', async function (e) {
         e.preventDefault();
@@ -12,8 +12,8 @@
         var wantBackup = !!(backupCheck && backupCheck.checked);
         if (btn) {
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' +
-                (wantBackup ? 'Backing up & saving...' : 'Saving...');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">' +
+                (wantBackup ? 'Backing up & saving...' : 'Saving...') + '</span>';
         }
 
         // Build a body including boolean checkbox state (unchecked boxes are absent from FormData)

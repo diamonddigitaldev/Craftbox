@@ -20,7 +20,7 @@
         var id = pendingBtn.dataset.templateId;
 
         confirmBtn.disabled = true;
-        confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Deleting...';
+        confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Deleting...</span>';
 
         var res = await apiFetch('/api/v1/templates/' + id, { method: 'DELETE' });
         if (!res.ok) {

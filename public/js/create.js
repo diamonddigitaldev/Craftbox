@@ -158,7 +158,7 @@ form.addEventListener('submit', async (e) => {
 
     createBtn.disabled = true;
     createBtn.innerHTML =
-        '<span class="spinner-border spinner-border-sm" role="status"></span> Creating...';
+        '<span class="spinner-border spinner-border-sm" role="status"></span> <span class="icon-label">Creating...</span>';
 
     if (createMode === 'modpack') return submitFromModpack();
     if (currentSource() === 'modpack') return submitFromMrpack();

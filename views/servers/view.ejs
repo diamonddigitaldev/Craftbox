@@ -8,19 +8,19 @@
     <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-success btn-sm d-flex align-items-center gap-1 server-action-btn" data-action="start"
             <%= !['stopped', 'crashed'].includes(server.state) ? 'disabled' : '' %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">play_arrow</span> Start
+            <span class="material-icons-outlined" style="font-size: 1rem;">play_arrow</span> <span class="icon-label">Start</span>
         </button>
         <button type="button" class="btn btn-warning btn-sm d-flex align-items-center gap-1 server-action-btn" data-action="stop"
             <%= !['running', 'starting'].includes(server.state) ? 'disabled' : '' %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">stop</span> Stop
+            <span class="material-icons-outlined" style="font-size: 1rem;">stop</span> <span class="icon-label">Stop</span>
         </button>
         <button type="button" class="btn btn-info btn-sm d-flex align-items-center gap-1 server-action-btn" data-action="restart"
             <%= server.state !== 'running' ? 'disabled' : '' %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">restart_alt</span> Restart
+            <span class="material-icons-outlined" style="font-size: 1rem;">restart_alt</span> <span class="icon-label">Restart</span>
         </button>
         <button type="button" class="btn btn-outline-danger btn-sm d-flex align-items-center gap-1 server-action-btn" data-action="kill"
             <%= !['running', 'starting', 'stopping'].includes(server.state) ? 'disabled' : '' %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">dangerous</span> Kill
+            <span class="material-icons-outlined" style="font-size: 1rem;">dangerous</span> <span class="icon-label">Kill</span>
         </button>
     </div>
 
@@ -37,7 +37,7 @@
         </div>
         <button type="button" class="btn btn-outline-danger btn-sm d-flex align-items-center gap-1 server-action-btn" data-action="delete"
             <%= !['stopped', 'crashed'].includes(server.state) ? 'disabled' : '' %>>
-            <span class="material-icons-outlined" style="font-size: 1rem;">delete</span> Delete
+            <span class="material-icons-outlined" style="font-size: 1rem;">delete</span> <span class="icon-label">Delete</span>
         </button>
     </div>
 </div>
@@ -45,7 +45,7 @@
 <div class="alert alert-danger align-items-center gap-2 mb-3" id="crash-banner"
      style="display: <%= (server.state === 'crashed' && !server.provisionFailed) ? 'flex' : 'none' %>;">
     <span class="material-icons-outlined">error</span>
-    <div id="crash-banner-text">
+    <div class="icon-label" id="crash-banner-text">
         <% if (server.crashReason && (server.crashReason.startsWith('Provisioning failed') || server.crashReason.startsWith('Duplication failed') || server.crashReason.startsWith('Import failed') || server.crashReason.startsWith('Jar upgrade interrupted') || server.crashReason.startsWith('Provisioning interrupted') || server.crashReason.startsWith('Modpack install failed'))) { %>
             <%= server.crashReason %>
         <% } else { %>
@@ -59,7 +59,7 @@
 <div class="alert alert-info align-items-center gap-2 mb-3" id="operation-banner"
      style="display: <%= ['provisioning', 'upgrading_jar', 'backing_up', 'restoring'].includes(server.state) ? 'flex' : 'none' %>;">
     <span class="spinner-border spinner-border-sm" role="status"></span>
-    <div id="operation-banner-text">
+    <div class="icon-label" id="operation-banner-text">
         <% if (server.state === 'provisioning') { %>
             Server setup in progress...
         <% } else if (server.state === 'upgrading_jar') { %>
@@ -76,23 +76,23 @@
 <div class="d-flex flex-wrap gap-3 mb-3 text-body-secondary" style="font-size: 0.85rem;" id="stats-bar" data-server-id="<%= server.id %>">
     <span class="d-flex align-items-center gap-1">
         <span class="material-icons-outlined" style="font-size: 1rem;">people</span>
-        <span id="stat-players">0</span> online
+        <span class="icon-label"><span id="stat-players">0</span> online</span>
     </span>
     <span class="d-flex align-items-center gap-1">
         <span class="material-icons-outlined" style="font-size: 1rem;">schedule</span>
-        <span id="stat-uptime">--</span>
+        <span class="icon-label" id="stat-uptime">--</span>
     </span>
     <span class="d-flex align-items-center gap-1">
         <span class="material-icons-outlined" style="font-size: 1rem;">speed</span>
-        <span id="stat-cpu">--</span>
+        <span class="icon-label" id="stat-cpu">--</span>
     </span>
     <span class="d-flex align-items-center gap-1">
         <span class="material-icons-outlined" style="font-size: 1rem;">memory</span>
-        <span id="stat-memory">--</span>
+        <span class="icon-label" id="stat-memory">--</span>
     </span>
     <span class="d-flex align-items-center gap-1">
         <span class="material-icons-outlined" style="font-size: 1rem;">storage</span>
-        <span id="stat-disk">--</span>
+        <span class="icon-label" id="stat-disk">--</span>
     </span>
 </div>
 
@@ -108,8 +108,8 @@
         <div class="card-body p-3">
             <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="fw-semibold text-body-secondary d-flex align-items-center gap-1" style="font-size: 0.9rem;">
-                    <span class="material-icons-outlined" style="font-size: 1.15rem;">speed</span>
-                    CPU Usage
+                    <span class="material-icons-outlined" style="font-size: 1.125rem;">speed</span>
+                    <span class="icon-label">CPU Usage</span>
                 </span>
                 <span class="fw-semibold" style="font-size: 0.9rem;" id="cpu-label">--</span>
             </div>
@@ -126,8 +126,8 @@
         <div class="card-body p-3">
             <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="fw-semibold text-body-secondary d-flex align-items-center gap-1" style="font-size: 0.9rem;">
-                    <span class="material-icons-outlined" style="font-size: 1.15rem;">memory</span>
-                    RAM Usage
+                    <span class="material-icons-outlined" style="font-size: 1.125rem;">memory</span>
+                    <span class="icon-label">RAM Usage</span>
                 </span>
                 <span class="fw-semibold" style="font-size: 0.9rem;" id="ram-label">--</span>
             </div>
@@ -153,7 +153,7 @@
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-danger">error</span>
-                    Server Setup Failed
+                    <span class="icon-label">Server Setup Failed</span>
                 </h5>
             </div>
             <div class="modal-body">
@@ -166,7 +166,7 @@
             <div class="modal-footer border-0 pt-0">
                 <a href="/dashboard" class="btn btn-success btn-sm d-flex align-items-center gap-1">
                     <span class="material-icons-outlined" style="font-size: 1rem;">arrow_back</span>
-                    Back to Dashboard
+                    <span class="icon-label">Back to Dashboard</span>
                 </a>
             </div>
         </div>
@@ -180,7 +180,7 @@
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-danger">dangerous</span>
-                    Force Kill Server
+                    <span class="icon-label">Force Kill Server</span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
@@ -202,7 +202,7 @@
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-danger">delete_forever</span>
-                    Delete Server
+                    <span class="icon-label">Delete Server</span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>

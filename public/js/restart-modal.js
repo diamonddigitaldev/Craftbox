@@ -11,7 +11,7 @@
     if (restartBtn) {
         restartBtn.addEventListener('click', async function () {
             restartBtn.disabled = true;
-            restartBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Restarting...';
+            restartBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Restarting...</span>';
 
             bootstrap.Modal.getInstance(modalEl)?.hide();
 

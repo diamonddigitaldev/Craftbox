@@ -92,6 +92,23 @@ img {
 }
 
 /* ---- Icon Alignment ---- */
+/* Goes on the text beside an icon, never on the icon. Centring then uses the
+   capitals and baseline, not the line box, whose spare room sits unevenly. */
+@supports (text-box: trim-both cap alphabetic) {
+    .icon-label {
+        text-box: trim-both cap alphabetic;
+        padding-block: calc((1lh - 1cap) / 2);
+    }
+}
+
+/* Holds an icon level with the first line of text that wraps. */
+.icon-line {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    height: 1lh;
+}
+
 .badge .material-icons-outlined {
     vertical-align: middle;
 }
@@ -100,6 +117,11 @@ td > .material-icons-outlined {
     vertical-align: middle;
     position: relative;
     top: -2px;
+}
+
+/* These sit beside a badge, not plain text. */
+#events-tbody td > .material-icons-outlined {
+    top: 0;
 }
 
 [data-state="starting"] .server-state-badge,

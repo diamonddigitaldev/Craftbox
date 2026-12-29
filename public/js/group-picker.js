@@ -27,7 +27,7 @@ function initGroupPicker(inputEl, listEl, options) {
             // Long names must truncate, not wrap — the rows have a fixed
             // height, so a second line renders squashed.
             var nameEl = document.createElement('span');
-            nameEl.className = 'text-truncate';
+            nameEl.className = 'icon-label text-truncate';
             nameEl.textContent = name;
             item.title = name;
             item.appendChild(nameEl);
