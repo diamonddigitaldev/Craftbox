@@ -84,6 +84,7 @@ await run.step('answers ping and reports protocol errors', async () => {
         ['not json', 'Invalid JSON.'],
         [{ type: 'bogus' }, 'Unknown message type: bogus'],
         [{ type: 'subscribe' }, 'Missing serverId.'],
+        [{ type: 'subscribe', serverId: 'not-an-id' }, 'Invalid serverId.'],
         [{ type: 'command', line: 'list' }, 'Missing serverId or line.']
     ]) {
         const got = await reply(msg, `error for ${JSON.stringify(msg)}`);
@@ -163,6 +164,31 @@ if (running) {
             { since, what: 'the reply to "list"' });
         socket.send({ type: 'command', serverId: id, line: 'say hello from the CI WebSocket test' });
         await socket.waitFor((m) => m.type === 'console' && /hello from the CI WebSocket test/.test(m.line), { since, what: 'the "say" echo' });
+    });
+    await run.step('ignores messages it can\'t read', async () => {
+        const panel = new URL(BASE_URL);
+        const reply = await new Promise((resolve, reject) => {
+            const sock = net.connect(Number(panel.port || 80), panel.hostname, () => {
+                sock.write(['GET / HTTP/1.1', `Host: ${panel.host}`, `Cookie: ${session.cookie}`, 'Upgrade: websocket',
+                    'Connection: Upgrade', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', '', ''].join('\r\n'));
+            });
+            let head = '';
+            sock.setTimeout(10_000, () => sock.destroy(new Error('the connection stayed open')));
+            sock.on('data', (data) => {
+                if (!head) sock.write(Buffer.from('not a message'));
+                head += data.toString('latin1');
+            });
+            sock.on('error', reject);
+            sock.on('close', () => resolve(head));
+        });
+        assert(reply.startsWith('HTTP/1.1 101'), `upgrade: ${reply.split('\r\n')[0]}`);
+        await sleep(1000);
+        const res = await api('GET', `/servers/${id}`);
+        assertStatus(res, 200, 'server');
+        assert(res.body.server.state === 'running', `the server is ${res.body.server.state}`);
+        const since = socket.mark();
+        socket.send({ type: 'ping' });
+        await socket.waitFor((m) => m.type === 'pong', { since, what: 'pong on the other connection', timeoutMs: 5000 });
     });
     await run.step('refuses commands on the public socket', async () => {
         const since = pub.mark();

@@ -2,6 +2,15 @@ const { v4: uuidv4 } = require('uuid');
 const { eventsDb } = require('../db');
 const { log } = require('./log');
 
+// The newest this many are kept for each server
+const MAX_EVENTS = 500;
+
+// Which server an event belongs to, and when it happened. Indexed by
+// prepareEvents, so one server's events are found without reading the rest.
+const SERVER_ID = `json_extract(json, '$.serverId')`;
+const CREATED_AT = `json_extract(json, '$.createdAt')`;
+const prepare = (sql) => eventsDb.driver.database.prepare(sql);
+
 // Set once at boot by src/server.js. Kept as an injected function rather than a
 // direct ServerManager import so this module stays free of the process layer
 // (which requires this one — importing both ways would be circular).
@@ -34,6 +43,7 @@ async function logEvent(serverId, type, message, extra = {}) {
     };
     try {
         await eventsDb.set(`event_${event.id}`, event);
+        pruneEvents(serverId);
     } catch (err) {
         log('error', `Failed to log event: ${err.message}`);
     }
@@ -53,37 +63,37 @@ async function logEvent(serverId, type, message, extra = {}) {
  * Get events for a server, newest first.
  */
 async function getEvents(serverId, { limit = 50, types = null } = {}) {
-    const all = await eventsDb.all();
-    let events = all
-        .map(row => row.value)
-        .filter(e => e.serverId === serverId);
+    let events = prepare(`SELECT json FROM events WHERE ${SERVER_ID} = ? ORDER BY ${CREATED_AT} DESC, rowid DESC`)
+        .all(serverId)
+        .map(row => JSON.parse(row.json));
 
     if (types) {
         events = events.filter(e => types.includes(e.type));
     }
 
-    events.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return events.slice(0, limit);
 }
 
 /**
- * Prune old events for a server, keeping only the most recent maxCount.
+ * Delete a server's events past the newest MAX_EVENTS.
  */
-async function pruneEvents(serverId, maxCount = 500) {
-    try {
-        const all = await eventsDb.all();
-        const serverEvents = all
-            .filter(row => row.value.serverId === serverId)
-            .sort((a, b) => new Date(b.value.createdAt) - new Date(a.value.createdAt));
+function pruneEvents(serverId) {
+    prepare(`DELETE FROM events WHERE ID IN (
+        SELECT ID FROM events WHERE ${SERVER_ID} = ?
+        ORDER BY ${CREATED_AT} DESC, rowid DESC LIMIT -1 OFFSET ${MAX_EVENTS})`).run(serverId);
+}
 
-        if (serverEvents.length > maxCount) {
-            const toDelete = serverEvents.slice(maxCount);
-            for (const row of toDelete) {
-                await eventsDb.delete(row.id);
-            }
-        }
+/**
+ * Index the events, and shorten any log that grew past MAX_EVENTS in an
+ * earlier version. Called once at startup.
+ */
+function prepareEvents() {
+    try {
+        eventsDb.driver.database.exec(`CREATE INDEX IF NOT EXISTS events_by_server ON events (${SERVER_ID}, ${CREATED_AT})`);
+        const servers = prepare(`SELECT ${SERVER_ID} AS id FROM events GROUP BY 1 HAVING COUNT(*) > ${MAX_EVENTS}`).all();
+        for (const { id } of servers) pruneEvents(id);
     } catch (err) {
-        log('error', `Failed to prune events: ${err.message}`);
+        log('error', `Failed to prepare the event log: ${err.message}`);
     }
 }
 
@@ -92,15 +102,10 @@ async function pruneEvents(serverId, maxCount = 500) {
  */
 async function deleteServerEvents(serverId) {
     try {
-        const all = await eventsDb.all();
-        for (const row of all) {
-            if (row.value.serverId === serverId) {
-                await eventsDb.delete(row.id);
-            }
-        }
+        prepare(`DELETE FROM events WHERE ${SERVER_ID} = ?`).run(serverId);
     } catch (err) {
         log('error', `Failed to delete server events: ${err.message}`);
     }
 }
 
-module.exports = { logEvent, setEventBroadcaster, getEvents, pruneEvents, deleteServerEvents };
+module.exports = { logEvent, setEventBroadcaster, getEvents, prepareEvents, deleteServerEvents };

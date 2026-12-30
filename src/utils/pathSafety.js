@@ -16,7 +16,14 @@ function isPathInside(baseDir, target) {
     }
 
     let probe = path.resolve(target);
-    while (!fs.existsSync(probe)) {
+    for (;;) {
+        // lstat, so a link is checked like any other entry
+        try {
+            fs.lstatSync(probe);
+            break;
+        } catch (err) {
+            if (!['ENOENT', 'ENOTDIR'].includes(err.code)) return false;
+        }
         const parent = path.dirname(probe);
         if (parent === probe) return false; // hit FS root without finding anything
         probe = parent;
@@ -32,4 +39,16 @@ function isPathInside(baseDir, target) {
     return realProbe === realBase || realProbe.startsWith(realBase + path.sep);
 }
 
-module.exports = { isPathInside };
+// Whether `target` itself sits in `baseDir`, wherever it leads if it's a link.
+// Only for removing it: that takes away the link and leaves its target alone.
+function isEntryInside(baseDir, target) {
+    const entry = path.resolve(target);
+    return entry !== path.resolve(baseDir) && isPathInside(baseDir, path.dirname(entry));
+}
+
+// Whether `name` is a single file name, on Linux and Windows alike.
+function isPlainName(name) {
+    return typeof name === 'string' && !/^[. ]*$/.test(name) && !/[\\/\0]/.test(name);
+}
+
+module.exports = { isPathInside, isEntryInside, isPlainName };

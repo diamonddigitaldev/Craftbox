@@ -247,9 +247,17 @@ if (archive) {
         await checkImported(await dgupUpload(api, '/servers/import/upload', 'CI_Transfers.cbx', archive), 'chunked import');
     });
     await run.step('refuses archives that aren\'t Craftbox exports', async () => {
+        const manifest = (fields) => makeZip({
+            'craftbox-manifest.json': JSON.stringify({
+                format: 'craftbox-server-export', formatVersion: 1,
+                server: { id: crypto.randomUUID(), name: 'CI Refused', serverType: 'vanilla', port: 25580, memory: 1024, ...fields }
+            })
+        });
         const cases = [
             ['a zip without a manifest', 'plain.cbx', makeZip({ 'server/server.properties': 'motd=x\n' })],
             ['not a zip', 'noise.cbx', crypto.randomBytes(4096)],
+            ['a jar name with a folder in it', 'jar.cbx', manifest({ jarFile: 'mods/x.jar' })],
+            ['a backup every 700 hours', 'often.cbx', manifest({ backupSchedule: { enabled: true, intervalHours: 700 } })],
             ['the wrong extension', 'CI_Transfers.zip', archive]
         ];
         for (const [what, name, data] of cases) {

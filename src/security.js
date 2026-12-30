@@ -36,6 +36,8 @@ function securityHeaders(req, res, next) {
 // CSRF synchronizer token middleware
 function csrfToken(req, res, next) {
     if (!req.session) return next();
+    // An API key needs no token
+    if (req.path.startsWith('/api/') && !req.isAuthenticated()) return next();
     if (!req.session.csrfToken) {
         req.session.csrfToken = crypto.randomBytes(32).toString('hex');
     }

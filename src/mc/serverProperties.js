@@ -223,6 +223,23 @@ function parseServerProperties(serverDir) {
 }
 
 /**
+ * The folder name Minecraft reads from `level-name`, with every escape decoded.
+ * parseServerProperties leaves some in place, as the Properties page needs.
+ */
+function readLevelName(serverDir) {
+    const filePath = path.join(serverDir, 'server.properties');
+    if (!fs.existsSync(filePath)) return 'world';
+    let level = '';
+    for (const line of readPropertiesFile(filePath).content.split('\n')) {
+        const property = splitPropertyLine(line);
+        if (property?.key === 'level-name') level = property.raw;
+    }
+    const controls = { t: '\t', n: '\n', r: '\r', f: '\f' };
+    return level.replace(/\\(?:u([0-9a-fA-F]{4})|(.))/g, (escape, hex, c) =>
+        hex ? String.fromCharCode(parseInt(hex, 16)) : controls[c] || c) || 'world';
+}
+
+/**
  * Update specific keys in an existing server.properties file,
  * preserving comments and ordering. A value that hasn't changed keeps the
  * escapes it has in the file.
@@ -264,6 +281,6 @@ function updateServerProperties(serverDir, updates, { version } = {}) {
 }
 
 module.exports = {
-    writeServerProperties, writeEula, parseServerProperties, updateServerProperties, DEFAULT_PROPERTIES,
+    writeServerProperties, writeEula, parseServerProperties, readLevelName, updateServerProperties, DEFAULT_PROPERTIES,
     modeValuesFor, modeNameOf
 };
