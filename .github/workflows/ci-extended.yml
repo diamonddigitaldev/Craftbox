@@ -279,4 +279,6 @@ jobs:
 
       - name: Craftbox log
         if: failure()
-        run: cat "$RUNNER_TEMP/craftbox.log"
+        run: |
+          cat "$RUNNER_TEMP/craftbox.log" || true
+          tail -n 300 data/servers/*/logs/*.log || true
