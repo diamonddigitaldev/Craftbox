@@ -17,16 +17,21 @@
 //
 // It goes by published releases, not images. If a newer release's image failed,
 // re-run that release to move the tags. Nothing here can delete next from
-// Docker Hub: once 1.4.0 is out, delete it there by hand.
+// Docker Hub. Once 1.4.0's image is up, delete it there by hand: that release's
+// check fails until it's gone, and can then be re-run.
 //
-//   node .github/scripts/image-tags.mjs tags <version>           the image's tags, its version first
-//   node .github/scripts/image-tags.mjs on-docker-hub <version>  whether its image is there: yes or no
+//   node .github/scripts/image-tags.mjs tags <version> [--published]
+//   node .github/scripts/image-tags.mjs on-docker-hub <version>
 //   node .github/scripts/image-tags.mjs check [--released <version>]
+//
+// tags prints the image's tags, its version first. With --published, it stops
+// unless the version is a published release. on-docker-hub prints yes or no.
 //
 // check fails when any tag is wrong, and says what it points to and what it
 // should. A release under a day old may still be on its way, so its version can
 // be missing. With --released, that version must be there, and Docker Hub gets a
-// few minutes to show it.
+// few minutes to show it. Docker Hub keeps no history, so an exact version that
+// was replaced within a week of its release isn't noticed.
 //
 // It reads GitHub and Docker Hub with no credentials (GH_TOKEN only raises
 // GitHub's rate limit), and changes nothing.
@@ -39,9 +44,14 @@ const IMAGE = 'willtda/craftbox';
 // The stable release that ends next.
 const NEXT_ENDS = '1.4.0';
 
-// Releases whose image was never published. One is never built late, so their
-// exact tags aren't expected.
+// Releases whose image was never published, and won't be. They count for nothing.
 const NO_IMAGE = new Set(['1.0.0-beta.22', '1.2.0-beta.2']);
+
+// Images from before Craftbox had releases on GitHub.
+const NO_RELEASE = new Set(['1.0.0-beta.1', '1.0.0-beta.2']);
+
+// Releases whose image was first pushed over a week late, so it wasn't moved.
+const PUSHED_LATE = new Set([]);
 
 const DAY = 24 * 60 * 60 * 1000;
 // An exact tag pushed this long after its release was moved, not just late.
@@ -84,7 +94,7 @@ const newest = (versions) => versions.reduce((best, v) => (best === null || comp
  * @returns {Record<string, string | null>}
  */
 export function tagTargets(versions) {
-    const all = versions.filter(parse);
+    const all = versions.filter((v) => parse(v) && !NO_IMAGE.has(v));
     const stable = all.filter(isStable);
     const lines = {};
     for (const version of stable) {
@@ -125,13 +135,21 @@ export function checkImage(releases, tags, { now, justReleased }) {
     const missing = ours.filter((r) => !tags.has(r.version));
     const waiting = missing.filter((r) => r.version !== justReleased && now - r.at < DAY).map((r) => r.version);
     const problems = missing.filter((r) => !waiting.includes(r.version))
-        .map(({ version }) => ({ problem: `${version} is released, but has no image.`, fix: 'Re-run its release.' }));
+        .map(({ version }) => ({ problem: `${version} is released, but has no image.`, fix: 'Re-run its release, or add it to NO_IMAGE in image-tags.mjs if it won\'t get one.' }));
 
     // An exact tag that moved was pushed again long after its release, or now
     // names another version's image.
     for (const { version, at } of ours) {
         const pushed = tags.get(version)?.pushed;
-        if (pushed - at > LATE) problems.push({ problem: `${version} was pushed ${Math.floor((pushed - at) / DAY)} days after its release, and an exact version must never move.` });
+        if (pushed - at > LATE && !PUSHED_LATE.has(version)) problems.push({
+            problem: `${version} was pushed ${Math.floor((pushed - at) / DAY)} days after its release, and an exact version must never move.`,
+            fix: 'If that was its first push, add it to PUSHED_LATE in image-tags.mjs.',
+        });
+    }
+    // Left behind by a release that was withdrawn, or pushed by hand.
+    const released = new Set(releases.map((r) => r.version));
+    for (const [version, { pushed }] of tags) {
+        if (parse(version) && !released.has(version) && !NO_RELEASE.has(version) && now - pushed >= DAY) problems.push({ problem: `${version} has an image, but isn't a published release.` });
     }
     const versionsOf = Map.groupBy([...tags.keys()].filter(parse), (v) => tags.get(v).digest);
     for (const same of versionsOf.values()) {
@@ -218,19 +236,24 @@ export async function check({ justReleased, wait = 0 } = {}) {
         await sleep(15_000);
     }
     const { problems, waiting } = result;
-    console.log(problems.length ? `${IMAGE} on Docker Hub:` : `${IMAGE} on Docker Hub: every tag is right.`);
+    console.log(`${IMAGE} on Docker Hub:${problems.length || waiting.length ? '' : ' every tag is right.'}`);
     for (const { problem, fix } of problems) console.log(`  ${problem}${fix ? `\n      ${fix}` : ''}`);
     for (const version of waiting) console.log(`  ${version} was released under a day ago and isn't there yet, so its tags weren't checked.`);
     return !problems.length;
 }
 
+// Older versions of Node would skip what's below, and look like a pass.
+if (import.meta.main === undefined) throw new Error('image-tags.mjs needs Node.js 24.2 or later.');
+
 if (import.meta.main) {
-    const { positionals, values } = parseArgs({ allowPositionals: true, options: { released: { type: 'string' } } });
+    const { positionals, values } = parseArgs({ allowPositionals: true, options: { released: { type: 'string' }, published: { type: 'boolean' } } });
     const command = positionals[0];
     const version = positionals[1]?.replace(/^v/, '');
     const released = values.released?.replace(/^v/, '');
     if (command === 'tags') {
-        console.log(imageTags(version, (await readReleases()).map((r) => r.version)).join('\n'));
+        const all = (await readReleases()).map((r) => r.version);
+        if (values.published && !all.includes(version)) throw new Error(`${version} isn't a published release.`);
+        console.log(imageTags(version, all).join('\n'));
     } else if (command === 'on-docker-hub') {
         if (!parse(version)) throw new Error(`"${version}" isn't a version.`);
         console.log(await read(`https://hub.docker.com/v2/repositories/${IMAGE}/tags/${version}`) ? 'yes' : 'no');

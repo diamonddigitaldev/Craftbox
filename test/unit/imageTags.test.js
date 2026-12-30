@@ -134,6 +134,17 @@ test('an exact version must be there, and must not have moved', async () => {
     assert.deepEqual(await problems(releases(RELEASED), moved), ['1.2.0 and 1.3.0 are the same image, and an exact version must never move.']);
 });
 
+test('an image that isn\'t a published release\'s is wrong, once it\'s a day old', async () => {
+    const found = await hub(RELEASED);
+    found.set('1.4.0', { digest: 'sha256:1.4.0', pushed: NOW - 2 * DAY });
+    assert.deepEqual(await problems(releases(RELEASED), found), ['1.4.0 has an image, but isn\'t a published release.']);
+    found.set('1.4.0', { digest: 'sha256:1.4.0', pushed: NOW - DAY / 2 });
+    assert.deepEqual(await problems(releases(RELEASED), found), []);
+    // From before there were releases
+    found.set('1.0.0-beta.1', { digest: 'sha256:1.0.0-beta.1', pushed: NOW - 200 * DAY });
+    assert.deepEqual(await problems(releases(RELEASED), found), []);
+});
+
 test('a release under a day old may still be on its way, but not when it\'s the one being finished', async () => {
     const versions = [...RELEASED, '1.4.0-alpha.1'];
     const soon = releases(versions, { '1.4.0-alpha.1': 0.5 });

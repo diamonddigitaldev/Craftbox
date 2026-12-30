@@ -9,6 +9,7 @@ permissions:
 env:
   TAG: ${{ github.event.release.tag_name }}
   PRERELEASE: ${{ github.event.release.prerelease }}
+  IMAGE: willtda/craftbox
 
 jobs:
   # The pre-release flag decides the tags, so refuse a release whose flag
@@ -42,16 +43,24 @@ jobs:
         with:
           node-version: 26
 
-      # An exact version's image is pushed once, so stop if it's already there,
-      # unless this is a re-run after pushing it
-      - name: Look the version up on Docker Hub
+      # An exact version's image is pushed once, so stop if it's already there.
+      # A re-run of this release goes on with the one it pushed, which has this
+      # commit in its label.
+      - &look_up
+        name: Look the version up on Docker Hub
+        id: hub
         run: |
           THERE=$(node .github/scripts/image-tags.mjs on-docker-hub "$TAG")
           echo "The image for $TAG is on Docker Hub: $THERE"
-          if [[ "$THERE" == yes && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
-            echo "::error::The image for $TAG is already on Docker Hub, and an exact version never moves."
-            exit 1
+          if [[ "$THERE" == yes ]]; then
+            COMMIT=$(docker buildx imagetools inspect "$IMAGE:${TAG#v}" --format '{{json .Image}}' |
+              jq -r '[.[].config.Labels["org.opencontainers.image.revision"]] | unique | join(" ")')
+            if [[ "$COMMIT" != "$GITHUB_SHA" ]]; then
+              echo "::error::The image for $TAG is already on Docker Hub, from commit ${COMMIT:-unknown}. An exact version never moves."
+              exit 1
+            fi
           fi
+          echo "there=$THERE" >> "$GITHUB_OUTPUT"
 
   # Every check, the weekly ones included, against the release's own commit.
   # Nothing is published unless all of them pass; after a failure (an
@@ -84,12 +93,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAGS=$(node .github/scripts/image-tags.mjs tags "$TAG")
+          TAGS=$(node .github/scripts/image-tags.mjs tags "$TAG" --published)
           echo "$TAGS"
-          {
-            echo "version=$(head -n 1 <<< "$TAGS")"
-            echo "others=$(tail -n +2 <<< "$TAGS" | tr '\n' ' ')"
-          } >> "$GITHUB_OUTPUT"
+          echo "version=$(head -n 1 <<< "$TAGS")" >> "$GITHUB_OUTPUT"
 
       - name: Docker metadata
         id: meta
@@ -115,12 +121,7 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
 
-      # If an earlier run of this release pushed it, go on with that image
-      - name: Look for the image on Docker Hub
-        id: hub
-        run: |
-          THERE=$(node .github/scripts/image-tags.mjs on-docker-hub "$TAG")
-          echo "there=$THERE" >> "$GITHUB_OUTPUT"
+      - *look_up
 
       # From the build cache the checks' images just filled (amd64 in CI,
       # arm64 natively in CI (extended)), so wherever the cache holds them,
@@ -139,17 +140,18 @@ jobs:
           push: true
 
       # Each of the release's other tags is pointed at that image as it is, so
-      # every one of them must then have its digest
+      # every one of them must then have its digest. They're worked out again
+      # here, in case a newer release came out during the build.
       - name: Move the other tags
         env:
-          IMAGE: willtda/craftbox
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.tags.outputs.version }}
-          OTHERS: ${{ steps.tags.outputs.others }}
         run: |
+          TAGS=$(node .github/scripts/image-tags.mjs tags "$TAG" --published)
           digest() { docker buildx imagetools inspect "$IMAGE:$1" --format '{{json .Manifest}}' | jq -er .digest; }
           DIGEST=$(digest "$VERSION")
           echo "$IMAGE:$VERSION $DIGEST"
-          for OTHER in $OTHERS; do
+          for OTHER in $(tail -n +2 <<< "$TAGS"); do
             docker buildx imagetools create -t "$IMAGE:$OTHER" "$IMAGE@$DIGEST"
             MOVED=$(digest "$OTHER")
             echo "$IMAGE:$OTHER $MOVED"
