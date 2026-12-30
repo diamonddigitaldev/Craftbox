@@ -9,6 +9,14 @@ function isWithin(dir, target) {
     return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
+// The real path of something that may not exist, through the nearest folder
+// above it that does. Windows has two spellings of a long folder name.
+async function realPlace(place) {
+    const parent = path.dirname(place);
+    return fs.promises.realpath(place).catch(async () =>
+        parent === place ? place : path.join(await realPlace(parent), path.basename(place)));
+}
+
 // Where the server keeps its worlds, relative to its folder. Bukkit's
 // world-container puts them in a folder of their own.
 async function worldContainer(root) {
@@ -156,6 +164,8 @@ async function planServerCopy(sourceDir, newDir, { includeWorld }) {
         for (const original of [root, path.resolve(sourceDir)]) {
             if (isWithin(original, target)) target = path.resolve(newDir, path.relative(original, target));
         }
+        const real = await realPlace(target);
+        if (isWithin(root, real)) target = path.resolve(newDir, path.relative(root, real));
         const isDir = await fs.promises.stat(from).then(s => s.isDirectory(), () => false);
         steps.push({ type: 'link', to, target, isDir, realTarget });
     }

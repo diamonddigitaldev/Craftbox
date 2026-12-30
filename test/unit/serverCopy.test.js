@@ -257,6 +257,17 @@ test('a link that leads nowhere never points the copy at the original', async (t
     assert.equal(leadsTo('old-temp'), path.join(to, 'temp'));
 });
 
+test('a link that leads nowhere is caught under another spelling of the folder', async (t) => {
+    const { base, from, to } = setup(t);
+    linkDir(base, path.join(base, 'alias'));
+    linkDir(path.join(base, 'alias', 'from', 'gone'), path.join(from, 'old'));
+    linkDir(path.join(base, 'elsewhere', 'gone'), path.join(from, 'other'));
+    await copy(from, to);
+    const leadsTo = (name) => path.resolve(to, fs.readlinkSync(path.join(to, name))).replace(/[\\/]$/, '');
+    assert.equal(leadsTo('old'), path.join(to, 'gone'));
+    assert.equal(leadsTo('other'), path.join(base, 'elsewhere', 'gone'));
+});
+
 test('links that meet in one folder are copied once', async (t) => {
     const { base, from, to } = setup(t);
     write(path.join(base, 'disk', 'level.dat'), 'x');
