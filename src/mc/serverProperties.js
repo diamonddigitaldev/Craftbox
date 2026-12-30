@@ -134,7 +134,7 @@ function writeServerProperties(serverDir, overrides = {}, { mergeExisting = fals
         lines.push(`${key}=${value}`);
     }
 
-    fs.writeFileSync(path.join(serverDir, 'server.properties'), lines.join('\n') + '\n');
+    fs.writeFileSync(path.join(serverDir, 'server.properties'), escapeChars(lines.join('\n') + '\n', NOT_ASCII));
 }
 
 /**
@@ -160,10 +160,15 @@ function readPropertiesFile(filePath) {
     return { content: bytes.toString(encoding), encoding };
 }
 
+const NOT_ASCII = /[^\0-\x7f]/;
+const NOT_LATIN1 = /[^\0-\xff]/;
+
 // `text` with each character `pattern` matches as a Java Properties escape,
-// which every Minecraft version reads the same.
+// which every Minecraft version reads the same. A lone backslash before one
+// means nothing to Java, but would turn the escape into plain text, so it goes.
 function escapeChars(text, pattern) {
-    return text.replace(pattern, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    return text.replace(new RegExp(`(\\\\*)(${pattern.source})`, 'g'), (match, slashes, c) =>
+        '\\\\'.repeat(slashes.length >> 1) + '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
 // Undo the Java Properties escapes Minecraft adds when it rewrites the file.
@@ -171,7 +176,7 @@ function escapeChars(text, pattern) {
 // starts another. Any other escape (a line break, say) is left as it is: the
 // Properties page couldn't show it and save it back.
 function unescapeValue(raw) {
-    return raw.replace(/\\(?:u([0-9a-f]{4})|.)/gi, (escape, hex) => {
+    return raw.replace(/\\(?:u([0-9a-fA-F]{4})|.)/g, (escape, hex) => {
         if (hex && parseInt(hex, 16) > 0x7f) return String.fromCharCode(parseInt(hex, 16));
         return escape === '\\:' || escape === '\\=' ? escape[1] : escape;
     });
@@ -192,10 +197,10 @@ function writePropertiesFile(filePath, content, encoding) {
     let bytes;
     if (encoding === 'latin1') {
         // ISO-8859-1 has no character past U+00FF, so those become escapes
-        bytes = Buffer.from(escapeChars(content, /[^\0-\xff]/g), 'latin1');
+        bytes = Buffer.from(escapeChars(content, NOT_LATIN1), 'latin1');
         // Replacing a value can leave bytes that would be read back as UTF-8
         // and say something else. Escapes read the same either way.
-        if (isUtf8(bytes)) bytes = Buffer.from(escapeChars(content, /[^\0-\x7f]/g), 'latin1');
+        if (isUtf8(bytes)) bytes = Buffer.from(escapeChars(content, NOT_ASCII), 'latin1');
     } else {
         bytes = Buffer.from(content, 'utf8');
     }
@@ -235,7 +240,7 @@ function updateServerProperties(serverDir, updates, { version } = {}) {
     const updatedKeys = new Set();
     // Older Minecraft versions don't read the file as UTF-8, so a new value's
     // accents are written as escapes
-    const written = (value) => (encoding === 'utf8' ? escapeChars(String(value), /[^\0-\x7f]/g) : value);
+    const written = (value) => (encoding === 'utf8' ? escapeChars(String(value), NOT_ASCII) : value);
 
     const result = lines.map(line => {
         const property = splitPropertyLine(line);

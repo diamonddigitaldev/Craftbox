@@ -299,6 +299,20 @@ test('a new value has its accents escaped, so every version reads them', (t) => 
     assert.equal(parseServerProperties(dir)['level-seed'], '😀');
 });
 
+test('a backslash before an accent does not break its escape', (t) => {
+    const dir = tempDir(t);
+    write(dir, 'a=1\nb=1\n');
+    updateServerProperties(dir, { a: 'C:\\é', b: 'C:\\\\é' });
+    assert.equal(read(dir), 'a=C:\\u00e9\nb=C:\\\\\\u00e9\n');
+});
+
+test('a new server has the accents in its seed escaped', (t) => {
+    const dir = tempDir(t);
+    writeServerProperties(dir, { levelSeed: 'Café' });
+    assert.match(read(dir), /^level-seed=Caf\\u00e9$/m);
+    assert.equal(parseServerProperties(dir)['level-seed'], 'Café');
+});
+
 test('a UTF-8 file stays UTF-8', (t) => {
     const dir = tempDir(t);
     write(dir, '\ufeff#Café\nmotd=§aCafé ☃\nmax-players=20\n');
