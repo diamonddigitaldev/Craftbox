@@ -37,6 +37,22 @@ jobs:
             exit 1
           fi
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      # An exact version's image is pushed once, so stop if it's already there,
+      # unless this is a re-run after pushing it
+      - name: Look the version up on Docker Hub
+        run: |
+          THERE=$(node .github/scripts/image-tags.mjs on-docker-hub "$TAG")
+          echo "The image for $TAG is on Docker Hub: $THERE"
+          if [[ "$THERE" == yes && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            echo "::error::The image for $TAG is already on Docker Hub, and an exact version never moves."
+            exit 1
+          fi
+
   # Every check, the weekly ones included, against the release's own commit.
   # Nothing is published unless all of them pass; after a failure (an
   # upstream outage included), re-run the failed jobs to publish.
@@ -68,14 +84,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -o pipefail
-          RELEASES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
-          TAGS=$(node .github/scripts/image-tags.mjs <<< "$RELEASES")
+          TAGS=$(node .github/scripts/image-tags.mjs tags "$TAG")
           echo "$TAGS"
           {
-            echo "tags<<END"
-            sed 's/^/type=raw,value=/' <<< "$TAGS"
-            echo "END"
+            echo "version=$(head -n 1 <<< "$TAGS")"
+            echo "others=$(tail -n +2 <<< "$TAGS" | tr '\n' ' ')"
           } >> "$GITHUB_OUTPUT"
 
       - name: Docker metadata
@@ -84,7 +97,7 @@ jobs:
         with:
           images: willtda/craftbox
           flavor: latest=false
-          tags: ${{ steps.tags.outputs.tags }}
+          tags: type=raw,value=${{ steps.tags.outputs.version }}
           # GitHub's licence detection gives AGPL-3.0; package.json declares
           # AGPL-3.0-only
           labels: |
@@ -102,10 +115,18 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
 
+      # If an earlier run of this release pushed it, go on with that image
+      - name: Look for the image on Docker Hub
+        id: hub
+        run: |
+          THERE=$(node .github/scripts/image-tags.mjs on-docker-hub "$TAG")
+          echo "there=$THERE" >> "$GITHUB_OUTPUT"
+
       # From the build cache the checks' images just filled (amd64 in CI,
       # arm64 natively in CI (extended)), so wherever the cache holds them,
       # the layers pushed are the ones that were tested
       - name: Build and push multi-arch image
+        if: steps.hub.outputs.there == 'no'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -116,3 +137,44 @@ jobs:
             type=gha
             type=gha,scope=arm64
           push: true
+
+      # Each of the release's other tags is pointed at that image as it is, so
+      # every one of them must then have its digest
+      - name: Move the other tags
+        env:
+          IMAGE: willtda/craftbox
+          VERSION: ${{ steps.tags.outputs.version }}
+          OTHERS: ${{ steps.tags.outputs.others }}
+        run: |
+          digest() { docker buildx imagetools inspect "$IMAGE:$1" --format '{{json .Manifest}}' | jq -er .digest; }
+          DIGEST=$(digest "$VERSION")
+          echo "$IMAGE:$VERSION $DIGEST"
+          for OTHER in $OTHERS; do
+            docker buildx imagetools create -t "$IMAGE:$OTHER" "$IMAGE@$DIGEST"
+            MOVED=$(digest "$OTHER")
+            echo "$IMAGE:$OTHER $MOVED"
+            if [[ "$MOVED" != "$DIGEST" ]]; then
+              echo "::error::$OTHER does not name the image just pushed."
+              exit 1
+            fi
+          done
+
+  # Every tag on Docker Hub, this release's or not, must point where it should
+  check_image_tags:
+    name: Check every image tag
+    needs: publish_image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Check the tags on Docker Hub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/image-tags.mjs check --released "$TAG"
