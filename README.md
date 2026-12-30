@@ -9,7 +9,7 @@
 <div align="center">
 
 ![license](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)
-![version](https://img.shields.io/badge/version-1.3.1-brightgreen?style=flat-square)
+![version](https://img.shields.io/badge/version-1.3.2-brightgreen?style=flat-square)
 ![docker](https://img.shields.io/badge/docker-supported-blue?style=flat-square)
 
 [![discord](https://img.shields.io/discord/667479986214666272?logo=discord&logoColor=white&style=flat-square)](https://diamonddigital.dev/discord)
@@ -88,7 +88,7 @@ docker run -d \
 
 > **Note:** The Docker image only exposes ports **25500-25600** for Minecraft servers, allowing up to 100 servers. When creating servers in Craftbox, make sure to assign ports within this range. If you only need a few servers, you can expose a smaller subset (e.g. `-p 25500-25510:25500-25510`).
 
-> **Image tags:** `latest` is the newest stable release, `beta` is the newest beta or stable release, and `alpha` is the newest release of any kind. None of them ever moves to an older version. To stay on a release line, pin a major (`1`), a minor (`1.3`) or an exact version (`1.3.1`). Every pre-release also has its exact version (e.g. `1.3.0-beta.1`).
+> **Image tags:** `latest` is the newest stable release, `beta` is the newest beta or stable release, and `alpha` is the newest release of any kind. None of them ever moves to an older version. To stay on a release line, pin a major (`1`), a minor (`1.3`) or an exact version (`1.3.2`). Every pre-release also has its exact version (e.g. `1.3.0-beta.1`).
 
 Alternatively, use `docker-compose.yml`:
 
