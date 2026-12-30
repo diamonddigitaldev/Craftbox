@@ -466,8 +466,8 @@ function describeContentUpdate(update, label, version) {
 
     function hideSpinner() {
         placeholder.innerHTML =
-            '<span class="material-icons-outlined" style="font-size: 2.5rem; opacity: 0.35;">image</span>' +
-            '<small style="font-size: 0.65rem; opacity: 0.5; margin-top: 2px;">Click or drop PNG</small>';
+            '<span class="material-icons-outlined" style="font-size: 2.5rem;">image</span>' +
+            '<small style="font-size: 0.65rem; margin-top: 2px;">Click or drop PNG</small>';
         dropArea.style.pointerEvents = '';
     }
 

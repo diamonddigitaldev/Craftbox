@@ -133,7 +133,7 @@
                         </div>
                             <div class="card-body text-center text-body-secondary py-5<%= backups.length === 0 ? '' : ' d-none' %>" id="backups-empty">
                                 <span class="material-icons-outlined mb-2"
-                                    style="font-size: 3rem; opacity: 0.3;">backup</span>
+                                    style="font-size: 3rem;">backup</span>
                                 <p class="mb-0">No backups yet. Create one above to get started.</p>
                             </div>
                                 <div class="table-responsive<%= backups.length === 0 ? ' d-none' : '' %>" id="backups-table">
@@ -185,7 +185,7 @@
                                                             </a>
                                                             <!-- Restore -->
                                                             <button type="button"
-                                                                class="btn btn-outline-primary btn-sm d-inline-flex align-items-center justify-content-center restore-btn"
+                                                                class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center justify-content-center restore-btn"
                                                                 style="width: 32px; height: 32px; padding: 0;"
                                                                 title="Restore" data-backup-id="<%= backup.id %>"
                                                                 data-backup-name="<%= backup.name %>">
@@ -219,7 +219,7 @@
                     <div class="modal-content">
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined text-success">backup</span>
+                                <span class="material-icons-outlined">backup</span>
                                 <span class="icon-label">Create Backup</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -270,7 +270,7 @@
                     <div class="modal-content">
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined text-primary">restore</span>
+                                <span class="material-icons-outlined">restore</span>
                                 <span class="icon-label">Restore Backup</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

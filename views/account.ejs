@@ -30,7 +30,7 @@
                     there mirrors the row markup here — keep the two in step. %>
                 <% const _hasKeys = apiKeys && apiKeys.length > 0; %>
                     <div class="text-center text-body-secondary py-4<%= _hasKeys ? ' d-none' : '' %>" id="apikeys-empty">
-                        <span class="material-icons-outlined mb-2" style="font-size: 3rem; opacity: 0.3;">key</span>
+                        <span class="material-icons-outlined mb-2" style="font-size: 3rem;">key</span>
                         <p class="mb-0">No API keys yet. Create one above to get started.</p>
                     </div>
                     <div class="table-responsive<%= _hasKeys ? '' : ' d-none' %>" id="apikeys-table">
@@ -179,7 +179,7 @@
         <div class="modal-content">
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
-                    <span class="material-icons-outlined text-success">key</span>
+                    <span class="material-icons-outlined">key</span>
                     <span class="icon-label">Generate API Key</span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

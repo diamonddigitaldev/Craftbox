@@ -76,7 +76,7 @@
         download.dataset.download = 'backup archive';
         group.appendChild(download);
 
-        var restore = squareControl('button', 'btn btn-outline-primary restore-btn', 'restore', 'Restore');
+        var restore = squareControl('button', 'btn btn-outline-secondary restore-btn', 'restore', 'Restore');
         restore.dataset.backupId = backup.id;
         restore.dataset.backupName = backup.name;
         group.appendChild(restore);

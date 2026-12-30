@@ -109,7 +109,7 @@ const icon = stateIcons[server.state] || 'help';
                     <% events.forEach(function(event) { %>
                     <%
                     const eventIcons = { started: 'play_circle', stopped: 'stop_circle', crashed: 'error', restarted: 'restart_alt' };
-                    const eventColors = { started: 'text-success', stopped: 'text-secondary', crashed: 'text-danger', restarted: 'text-info' };
+                    const eventColors = { started: 'text-success', stopped: 'text-body-secondary', crashed: 'text-danger', restarted: 'text-info' };
                     %>
                     <div class="list-group-item bg-transparent border-0 px-0 py-2 d-flex align-items-center gap-2">
                         <span class="material-icons-outlined <%= eventColors[event.type] || 'text-body-secondary' %>" style="font-size: 1.125rem;">
