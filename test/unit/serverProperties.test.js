@@ -261,6 +261,44 @@ test('a file in the older encoding keeps its characters', (t) => {
     assert.deepEqual(bytes(), latin1('motd=CAF\\u00c9\\u00a7r open\nlevel-name=world\n'));
 });
 
+// Older Minecraft versions rewrite the file with each accent as an escape
+test('escaped accents are read as themselves', (t) => {
+    const dir = tempDir(t);
+    write(dir, [
+        'level-name=Caf\\u00E9',
+        'motd=\\u00a7aHi \\ud83d\\ude00',
+        'path=C\\:\\\\u00e9',
+        'two-lines=a\\nb\\u000ac',
+        'broken=\\u12 \\',
+        ''
+    ].join('\n'));
+    assert.deepEqual(parseServerProperties(dir), {
+        'level-name': 'Café',
+        'motd': '§aHi 😀',
+        'path': 'C:\\\\u00e9',
+        'two-lines': 'a\\nb\\u000ac',
+        'broken': '\\u12 \\'
+    });
+});
+
+test('saving keeps the escapes of a value that has not changed', (t) => {
+    const dir = tempDir(t);
+    const before = 'level-name=Caf\\u00E9\nlevel-type=minecraft\\:flat\npath=C\\:\\\\u00e9\nmotd=a\\nb\nmax-players=20\n';
+    write(dir, before);
+    // What the Properties page does: every value goes back as it was shown
+    updateServerProperties(dir, { ...parseServerProperties(dir), 'max-players': '30' });
+    assert.equal(read(dir), before.replace('20', '30'));
+});
+
+test('a new value has its accents escaped, so every version reads them', (t) => {
+    const dir = tempDir(t);
+    write(dir, '#Café\nlevel-name=world\nmotd=Olé\n');
+    updateServerProperties(dir, { 'level-name': 'Été', 'level-seed': '😀' });
+    assert.equal(read(dir), '#Café\nlevel-name=\\u00c9t\\u00e9\nmotd=Olé\nlevel-seed=\\ud83d\\ude00\n');
+    assert.equal(parseServerProperties(dir)['level-name'], 'Été');
+    assert.equal(parseServerProperties(dir)['level-seed'], '😀');
+});
+
 test('a UTF-8 file stays UTF-8', (t) => {
     const dir = tempDir(t);
     write(dir, '\ufeff#Café\nmotd=§aCafé ☃\nmax-players=20\n');

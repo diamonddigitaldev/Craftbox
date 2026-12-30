@@ -160,17 +160,42 @@ function readPropertiesFile(filePath) {
     return { content: bytes.toString(encoding), encoding };
 }
 
+// `text` with each character `pattern` matches as a Java Properties escape,
+// which every Minecraft version reads the same.
+function escapeChars(text, pattern) {
+    return text.replace(pattern, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+// Undo the Java Properties escapes Minecraft adds when it rewrites the file.
+// Escapes are matched whole, so the second half of an escaped backslash never
+// starts another. Any other escape (a line break, say) is left as it is: the
+// Properties page couldn't show it and save it back.
+function unescapeValue(raw) {
+    return raw.replace(/\\(?:u([0-9a-f]{4})|.)/gi, (escape, hex) => {
+        if (hex && parseInt(hex, 16) > 0x7f) return String.fromCharCode(parseInt(hex, 16));
+        return escape === '\\:' || escape === '\\=' ? escape[1] : escape;
+    });
+}
+
+// A property line's key and its value, still escaped. Null for a comment, a
+// blank line or anything else. Java Properties ignores whitespace around the
+// `=`, which hand-edited files (a modpack's, say) sometimes have.
+function splitPropertyLine(line) {
+    const trimmed = line.trim();
+    const eqIdx = trimmed.startsWith('#') ? -1 : trimmed.indexOf('=');
+    if (eqIdx === -1) return null;
+    return { key: trimmed.substring(0, eqIdx).trim(), raw: trimmed.substring(eqIdx + 1).trimStart() };
+}
+
 // Write `content` in the encoding the file was read in.
 function writePropertiesFile(filePath, content, encoding) {
-    const escaped = (pattern) => content.replace(pattern,
-        c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
     let bytes;
     if (encoding === 'latin1') {
         // ISO-8859-1 has no character past U+00FF, so those become escapes
-        bytes = Buffer.from(escaped(/[^\0-\xff]/g), 'latin1');
+        bytes = Buffer.from(escapeChars(content, /[^\0-\xff]/g), 'latin1');
         // Replacing a value can leave bytes that would be read back as UTF-8
         // and say something else. Escapes read the same either way.
-        if (isUtf8(bytes)) bytes = Buffer.from(escaped(/[^\0-\x7f]/g), 'latin1');
+        if (isUtf8(bytes)) bytes = Buffer.from(escapeChars(content, /[^\0-\x7f]/g), 'latin1');
     } else {
         bytes = Buffer.from(content, 'utf8');
     }
@@ -186,23 +211,16 @@ function parseServerProperties(serverDir) {
     const { content } = readPropertiesFile(filePath);
     const props = {};
     for (const line of content.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const eqIdx = trimmed.indexOf('=');
-        if (eqIdx === -1) continue;
-        // Java Properties ignores whitespace around the `=`, which hand-edited
-        // files (a modpack's, say) sometimes have. Then unescape the Java
-        // Properties escapes that MC's server adds on rewrite.
-        props[trimmed.substring(0, eqIdx).trim()] = trimmed.substring(eqIdx + 1).trimStart()
-            .replace(/\\:/g, ':')
-            .replace(/\\=/g, '=');
+        const property = splitPropertyLine(line);
+        if (property) props[property.key] = unescapeValue(property.raw);
     }
     return props;
 }
 
 /**
  * Update specific keys in an existing server.properties file,
- * preserving comments and ordering.
+ * preserving comments and ordering. A value that hasn't changed keeps the
+ * escapes it has in the file.
  * @param {object} [options]
  * @param {string} [options.version] - The server's Minecraft version. Given,
  *   gamemode and difficulty are written in the form it reads (numbers before
@@ -215,18 +233,16 @@ function updateServerProperties(serverDir, updates, { version } = {}) {
     const { content, encoding } = readPropertiesFile(filePath);
     const lines = content.split('\n');
     const updatedKeys = new Set();
+    // Older Minecraft versions don't read the file as UTF-8, so a new value's
+    // accents are written as escapes
+    const written = (value) => (encoding === 'utf8' ? escapeChars(String(value), /[^\0-\x7f]/g) : value);
 
     const result = lines.map(line => {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) return line;
-        const eqIdx = trimmed.indexOf('=');
-        if (eqIdx === -1) return line;
-        const key = trimmed.substring(0, eqIdx).trim();
-        if (key in updates) {
-            updatedKeys.add(key);
-            return key + '=' + updates[key];
-        }
-        return line;
+        const property = splitPropertyLine(line);
+        if (!property || !(property.key in updates)) return line;
+        const { key, raw } = property;
+        updatedKeys.add(key);
+        return key + '=' + (unescapeValue(raw) === String(updates[key]) ? raw : written(updates[key]));
     });
 
     // Append new keys not already in the file, ahead of the final newline
@@ -234,7 +250,7 @@ function updateServerProperties(serverDir, updates, { version } = {}) {
     if (trailingNewline) result.pop();
     for (const [key, value] of Object.entries(updates)) {
         if (!updatedKeys.has(key)) {
-            result.push(key + '=' + value);
+            result.push(key + '=' + written(value));
         }
     }
     if (trailingNewline) result.push('');
