@@ -1,8 +1,11 @@
 const session = require('express-session');
 const { QuickDB } = require('quick.db');
 const path = require('path');
+const { log } = require('./utils/log');
 
 const Store = session.Store;
+
+const REAP_BATCH = 1000;
 
 class QuickDBStore extends Store {
     /**
@@ -17,7 +20,16 @@ class QuickDBStore extends Store {
         this.ttl = options.ttl || 60 * 60 * 1000; // 1 hour
         this.reapInterval = options.reapInterval || 10 * 60 * 1000; // 10 minutes
 
-        // Periodically clean up expired sessions
+        this.sqlite = this.db.driver.database;
+        try {
+            this.sqlite.exec(`CREATE INDEX IF NOT EXISTS ${this.db.tableName}_by_expiry
+                ON ${this.db.tableName} (json_extract(json, '$.expires'))`);
+        } catch (err) {
+            log('warn', `Failed to index sessions: ${err.message}`);
+        }
+
+        // Clean up expired sessions now and then periodically
+        this._reap();
         this._reapTimer = setInterval(() => this._reap(), this.reapInterval);
         this._reapTimer.unref();
     }
@@ -73,16 +85,17 @@ class QuickDBStore extends Store {
     }
 
     /**
-     * Remove all expired sessions.
+     * Remove all expired sessions, a batch at a time so that a large number of
+     * them doesn't hold up the panel.
      */
     async _reap() {
         try {
-            const all = await this.db.all();
             const now = Date.now();
-            for (const row of all) {
-                if (row.value?.expires && now > row.value.expires) {
-                    await this.db.delete(row.id);
-                }
+            const table = this.db.tableName;
+            const removeBatch = this.sqlite.prepare(`DELETE FROM ${table} WHERE ID IN (
+                SELECT ID FROM ${table} WHERE json_extract(json, '$.expires') < ? LIMIT ${REAP_BATCH})`);
+            while (removeBatch.run(now).changes === REAP_BATCH) {
+                await new Promise((resolve) => setImmediate(resolve));
             }
         } catch {
             // Ignore reap errors — best effort cleanup
