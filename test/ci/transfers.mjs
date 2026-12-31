@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import {
     BASE_URL, waitForPanel, openPanel, apiClient, provisionServer, waitForState, withUpstream, upstreamFetch,
-    openSocket, dgupUpload, chunkHeaders, makeZip, makeModJar, makePng, pngSize, zipEntries,
+    CONTAINER, containerExec, openSocket, dgupUpload, chunkHeaders, makeZip, makeModJar, makePng, pngSize, zipEntries,
     createRunner, assert, assertStatus
 } from './lib.mjs';
 
@@ -245,6 +245,23 @@ if (archive) {
     });
     await run.step('imports it through a chunked upload', async () => {
         await checkImported(await dgupUpload(api, '/servers/import/upload', 'CI_Transfers.cbx', archive), 'chunked import');
+    });
+    const linked = 'exports and imports a linked world';
+    if (!CONTAINER) run.skip(linked, 'CRAFTBOX_CONTAINER not set');
+    else await run.step(linked, async () => {
+        const shell = (id, script) => containerExec(['sh', '-c', `cd data/servers/${id} && ${script}`]).trim();
+        shell(vanilla.id, 'mkdir -p /app/data/ci-disk/world && echo linked > /app/data/ci-disk/world/level.dat'
+            + ' && ln -s /app/data/ci-disk/world world && ln -s /app/data/ci-disk ci-other');
+        const res = await fetchBytes(`/api/v1${v}/export`);
+        shell(vanilla.id, 'rm world ci-other && rm -r /app/data/ci-disk');
+        assert(res.status === 200, `export: HTTP ${res.status}`);
+        const imported = await api('POST', '/servers/import', form({}, [['CI_Linked.cbx', res.body, 'archive']]));
+        assertStatus(imported, 201, 'import');
+        const id = imported.body.server.id;
+        await waitForState(api, id, ['stopped'], { timeoutMs: 120_000, label: linked });
+        assert(shell(id, 'test ! -L world && cat world/level.dat') === 'linked', 'the world is not there');
+        assert(imported.body.warnings.some((w) => /include "ci-other"/.test(w)) && !(await exists(id, 'ci-other')), `the other link: ${imported.text}`);
+        assertStatus(await api('DELETE', `/servers/${id}`), 200, 'delete');
     });
     await run.step('refuses archives that aren\'t Craftbox exports', async () => {
         const manifest = (fields) => makeZip({

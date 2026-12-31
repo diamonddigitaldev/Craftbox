@@ -46,7 +46,8 @@ const {
 } = require('../../utils/fileBrowser');
 const { readConsoleTail } = require('../../utils/consoleLog');
 const { cleanupServerData } = require('../../utils/serverCleanup');
-const { planServerCopy, runServerCopy } = require('../../utils/serverCopy');
+const { planServerArchive, planServerCopy, runServerCopy } = require('../../utils/serverCopy');
+const { addServerFiles, assertFits, readServerEntries, targetInside, extractServerEntries, nameList } = require('../../utils/serverArchive');
 const { portClashWarnings, serverIpOf } = require('../../utils/portClash');
 const { installModpack, parseMrpack, resolveLoader, pickLoaderFromArray } = require('../../mc/modpackInstaller');
 const { assertWhitelistedUrl } = require('../../utils/httpDownload');
@@ -185,7 +186,7 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
     const id = server.id;
     const serverManager = req.app.get('serverManager');
     const initiatedBy = req.user.username;
-    const { runBackupJob, tryAcquireBackupLock, releaseBackupLock, formatSize } = require('../../mc/BackupManager');
+    const { planBackup, runBackupJob, tryAcquireBackupLock, releaseBackupLock, formatSize } = require('../../mc/BackupManager');
 
     if (serverManager.getState(server) === STATES.PROVISIONING) {
         return res.status(409).json({ error: 'Wait for the server to finish provisioning.' });
@@ -197,6 +198,9 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
 
     let lockOwnedByRoute = true;
     try {
+        // Before the server is stopped, so a backup that can't be made changes nothing
+        await planBackup(id);
+
         const proc = serverManager?.getProcess(id);
         const wasRunning = !!proc && ['running', 'starting'].includes(proc.state);
         if (wasRunning) {
@@ -257,7 +261,7 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
         if (lockOwnedByRoute) releaseBackupLock(id);
         log('error', `Restore-point setup failed for ${id}: ${err.message}`);
         if (!res.headersSent) {
-            res.status(err.status === 409 ? 409 : 500).json({ error: err.message });
+            res.status(err.status || 500).json({ error: err.message });
         }
     }
 }
@@ -636,13 +640,14 @@ router.post('/servers/:id/upgrade-jar', async (req, res) => {
     // Optional pre-upgrade backup — mirrors the restart-with-backup flow:
     // claim the backup lock synchronously so the 409 happens before the 202.
     const backupFirst = req.body?.backup === true || req.body?.backup === 'true';
-    const { runBackupJob, tryAcquireBackupLock, releaseBackupLock, formatSize } = require('../../mc/BackupManager');
+    const { planBackup, runBackupJob, tryAcquireBackupLock, releaseBackupLock, formatSize } = require('../../mc/BackupManager');
     if (backupFirst && !tryAcquireBackupLock(server.id)) {
         return res.status(409).json({ error: 'A backup is already in progress for this server.' });
     }
 
     let lockOwnedByRoute = backupFirst;
     try {
+        if (backupFirst) await planBackup(server.id);
         await serverManager.setOperationalState(server.id, backupFirst ? STATES.BACKING_UP : STATES.UPGRADING_JAR);
         lockOwnedByRoute = false;
         res.status(202).json({ success: true, status: 'started' });
@@ -726,7 +731,7 @@ router.post('/servers/:id/upgrade-jar', async (req, res) => {
         if (lockOwnedByRoute) releaseBackupLock(server.id);
         log('error', `Jar upgrade setup failed for ${req.params.id}: ${err.message}`);
         if (!res.headersSent) {
-            if (err.status === 409) return res.status(409).json({ error: err.message });
+            if (err.status) return res.status(err.status).json({ error: err.message });
             res.status(500).json({ error: `Failed to upgrade jar: ${err.message}` });
         }
     }
@@ -1733,7 +1738,7 @@ router.post('/servers/:id/restart', async (req, res) => {
 
     // Restart-with-backup: stop → backup (long) → start. Fire-and-forget so the
     // browser doesn't time out on the backup. Completion broadcast via WebSocket.
-    const { runBackupJob, tryAcquireBackupLock, releaseBackupLock, formatSize } = require('../../mc/BackupManager');
+    const { planBackup, runBackupJob, tryAcquireBackupLock, releaseBackupLock, formatSize } = require('../../mc/BackupManager');
 
     if (!tryAcquireBackupLock(id)) {
         return res.status(409).json({ error: 'A backup is already in progress for this server.' });
@@ -1745,6 +1750,7 @@ router.post('/servers/:id/restart', async (req, res) => {
         // Refused up front: found only at the start after the backup, a port
         // clash would leave the server down and read as a failed backup.
         if (proc) serverManager.assertPortFree(proc);
+        await planBackup(id);
         if (proc && ['running', 'starting'].includes(proc.state)) {
             await serverManager.stopServer(id, { initiatedBy });
             await proc.waitForState('stopped', 60000);
@@ -1780,7 +1786,7 @@ router.post('/servers/:id/restart', async (req, res) => {
         if (lockOwnedByRoute) releaseBackupLock(id);
         log('error', `Restart-with-backup setup failed for ${id}: ${err.message}`);
         if (!res.headersSent) {
-            res.status(err.status === 409 ? 409 : 500).json({ error: err.message });
+            res.status(err.status || 500).json({ error: err.message });
         }
     }
 });
@@ -1953,6 +1959,14 @@ const importServerHandler = async (req, res) => {
 
         if (source.autoStart) warnings.push('Auto-start is off for this server.');
 
+        // What a link out of the server's folder led to isn't in the archive
+        const importDir = path.join(SERVERS_DIR, finalId);
+        const serverEntries = await readServerEntries(zip, importDir, 'server/');
+        const missing = serverEntries.links.filter(link => !targetInside(importDir, link));
+        if (missing.length > 0) {
+            warnings.push(`This archive doesn't include ${nameList(missing.map(link => link.relative.split(path.sep).join('/')))}.`);
+        }
+
         const groupResult = normalizeGroupName(source.group);
         const importedServer = {
             ...source,
@@ -2012,13 +2026,13 @@ const importServerHandler = async (req, res) => {
         const initiatedBy = req.user.username;
         (async () => {
             try {
-                const serverDir = path.join(SERVERS_DIR, finalId);
-                const resolvedServerDir = path.resolve(serverDir);
+                const serverDir = importDir;
                 await fs.promises.mkdir(serverDir, { recursive: true });
 
-                // Extract server files (streamed, so any archive size works),
-                // stripping the server/ prefix and re-checking every resolved
-                // path (belt and braces vs the scan above).
+                // Extract server files (streamed, so any archive size works)
+                await extractServerEntries(zip, serverDir, serverEntries);
+                await fs.promises.mkdir(path.join(serverDir, 'logs'), { recursive: true });
+
                 const streamEntryTo = (entryName, target) => new Promise((resolve, reject) => {
                     zip.stream(entryName).then((stm) => {
                         const out = fs.createWriteStream(target);
@@ -2028,24 +2042,6 @@ const importServerHandler = async (req, res) => {
                         stm.pipe(out);
                     }).catch(reject);
                 });
-
-                for (const entry of Object.values(zipEntries)) {
-                    const entryName = String(entry.name).replace(/\\/g, '/');
-                    if (!entryName.startsWith('server/')) continue;
-                    const relative = entryName.slice('server/'.length);
-                    if (!relative) continue;
-                    const target = path.resolve(serverDir, relative);
-                    if (target !== resolvedServerDir && !target.startsWith(resolvedServerDir + path.sep)) {
-                        throw new Error(`Zip entry escapes target directory: ${entry.name}`);
-                    }
-                    if (entry.isDirectory) {
-                        await fs.promises.mkdir(target, { recursive: true });
-                    } else {
-                        await fs.promises.mkdir(path.dirname(target), { recursive: true });
-                        await streamEntryTo(entry.name, target);
-                    }
-                }
-                await fs.promises.mkdir(path.join(serverDir, 'logs'), { recursive: true });
 
                 // Mod environment map (disabled/client-only mods)
                 if (zipEntries['modenv.json']) {
@@ -2194,16 +2190,7 @@ router.post('/servers/:id/duplicate', async (req, res) => {
     // Before the server is stopped, so a copy that can't be made changes nothing
     try {
         const { bytes } = await planServerCopy(sourceDir, newDir, { includeWorld });
-        let free = null;
-        try {
-            const stat = fs.statfsSync(SERVERS_DIR);
-            free = stat.bavail * stat.bsize;
-        } catch { /* statfs unsupported: skip the check */ }
-        if (free !== null && bytes > free) {
-            return res.status(507).json({
-                error: `Not enough free space to duplicate this server (${formatSize(bytes)} needed, ${formatSize(free)} free).`
-            });
-        }
+        assertFits(SERVERS_DIR, bytes, 'to duplicate this server');
     } catch (err) {
         log('error', `Failed to duplicate server ${id}: ${err.message}`);
         return res.status(err.status || 500).json({
@@ -3286,7 +3273,8 @@ router.get('/servers/:id/export', async (req, res) => {
         // Sized before packing so a doomed export fails with a legible 507
         // rather than filling the staging disk, and so the progress report has
         // a denominator to count towards.
-        let estimatedBytes = getDirectorySize(serverDir);
+        const plan = await planServerArchive(serverDir, { action: 'exported' });
+        let estimatedBytes = plan.bytes;
         if (includeBackups) {
             estimatedBytes += backups.reduce((sum, b) => sum + (Number(b.size) || 0), 0);
         }
@@ -3306,7 +3294,7 @@ router.get('/servers/:id/export', async (req, res) => {
             build(archive) {
                 archive.append(JSON.stringify(manifest, null, 2), { name: 'craftbox-manifest.json' });
                 archive.append(JSON.stringify(modEnv, null, 2), { name: 'modenv.json' });
-                archive.directory(serverDir, 'server');
+                addServerFiles(archive, plan, 'server/');
 
                 if (includeBackups) {
                     archive.append(JSON.stringify(backups, null, 2), { name: 'backups.json' });
@@ -3334,7 +3322,7 @@ router.get('/servers/:id/export', async (req, res) => {
         log('error', `Export failed for ${server.name}: ${err.message}`);
         reporter.failed(err.message);
         if (!res.headersSent) {
-            res.status(err.status || 500).json({ error: err.status === 507 ? err.message : 'Export failed.' });
+            res.status(err.status || 500).json({ error: err.status ? err.message : 'Export failed.' });
         }
     }
 });

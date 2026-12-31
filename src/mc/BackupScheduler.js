@@ -2,7 +2,7 @@ const { serversDb } = require('../db');
 const { findServer } = require('../utils/findServer');
 const { log } = require('../utils/log');
 const { logEvent } = require('../utils/eventLogger');
-const { createBackup, applyRetention, listBackups, formatSize, isBackupInProgress } = require('./BackupManager');
+const { createBackup, planBackup, applyRetention, listBackups, formatSize, isBackupInProgress } = require('./BackupManager');
 const { STATES } = require('./stateMachine');
 
 /**
@@ -156,13 +156,14 @@ class BackupScheduler {
             // Stop server if running before creating backup
             const proc = this.serverManager.getProcess(server.id);
             const wasRunning = proc && proc.state === STATES.RUNNING;
-            if (wasRunning) {
+            const canBackUp = !wasRunning || await this._canBackUp(server, 'Catch-up backup');
+            if (wasRunning && canBackUp) {
                 log('info', `[${server.name}] Stopping server for catch-up backup...`);
                 await this.serverManager.stopServer(server.id, { initiatedBy: 'Backup Scheduler' });
                 await proc.waitForState(STATES.STOPPED, 60000);
             }
 
-            await this._runScheduledBackup(server, 'Scheduled Backup (Catch-up)', 'Catch-up backup');
+            if (canBackUp) await this._runScheduledBackup(server, 'Scheduled Backup (Catch-up)', 'Catch-up backup');
 
             // The cycle restarts from this backup, so drop the due time it just
             // satisfied. startSchedule runs straight after and would otherwise
@@ -171,7 +172,7 @@ class BackupScheduler {
             if (server.backupSchedule) delete server.backupSchedule.nextBackupAt;
 
             // Restart if it was running before
-            if (wasRunning) {
+            if (wasRunning && canBackUp) {
                 log('info', `[${server.name}] Restarting server after catch-up backup...`);
                 await this.serverManager.startServer(server.id, { initiatedBy: 'Backup Scheduler' });
             }
@@ -363,9 +364,9 @@ class BackupScheduler {
     async _runScheduledBackup(server, backupName, label) {
         const schedule = server.backupSchedule || {};
         let backup = null;
-        let failure = null;
 
         await this.serverManager.setOperationalState(server.id, STATES.BACKING_UP);
+        let failure = null;
         try {
             backup = await createBackup(server.id, backupName, 'scheduled');
             await applyRetention(server.id, schedule.retentionCount || 0, schedule.retentionDays || 0);
@@ -373,20 +374,38 @@ class BackupScheduler {
             log('info', `[${server.name}] ${label} completed.`);
         } catch (err) {
             failure = err;
-            log('error', `[${server.name}] ${label} failed: ${err.message}`);
-            logEvent(server.id, 'backup_create_fail', `Scheduled backup failed: ${err.message}`, { initiatedBy: 'Backup Scheduler' }).catch(() => {});
         } finally {
             await this.serverManager.setOperationalState(server.id, STATES.STOPPED);
         }
 
         if (failure) {
-            this.serverManager.broadcastOperation(server.id, 'backup', 'failed', failure.message);
+            this._reportFailure(server, label, failure);
         } else {
             this.serverManager.broadcastOperation(server.id, 'backup', 'complete', {
                 backup: { ...backup, sizeFormatted: formatSize(backup.size) },
                 scheduled: true,
                 warning: null
             });
+        }
+    }
+
+    _reportFailure(server, label, err) {
+        log('error', `[${server.name}] ${label} failed: ${err.message}`);
+        logEvent(server.id, 'backup_create_fail', `Scheduled backup failed: ${err.message}`, { initiatedBy: 'Backup Scheduler' }).catch(() => {});
+        this.serverManager.broadcastOperation(server.id, 'backup', 'failed', err.message);
+    }
+
+    /**
+     * Whether a backup can be made, checked before a running server is stopped
+     * for it. One that can't is reported like any other failed backup.
+     */
+    async _canBackUp(server, label) {
+        try {
+            await planBackup(server.id);
+            return true;
+        } catch (err) {
+            this._reportFailure(server, label, err);
+            return false;
         }
     }
 
@@ -420,6 +439,8 @@ class BackupScheduler {
             await this._runScheduledBackup(server, 'Scheduled Backup', 'Scheduled backup');
             return;
         }
+
+        if (!await this._canBackUp(server, 'Scheduled backup')) return;
 
         // Capture current state before stopping to decide whether to restart
         const stateBeforeStop = p.state;

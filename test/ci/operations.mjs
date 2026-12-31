@@ -8,7 +8,8 @@
 //   detection and auto-restart (the JVM killed inside the container), a
 //   restore-point settings save, and a crash and auto-start across a panel
 //   restart;
-// - backups: backup, download, restore, restore-point Properties saves,
+// - backups: backup, download, restore, a linked world, restore-point
+//   Properties saves,
 //   backing up and restoring a running server, and the schedule and
 //   retention settings.
 //
@@ -19,7 +20,7 @@
 
 import {
     CONTAINER, waitForPanel, openPanel, apiClient, provisionServer, waitForState, withUpstream,
-    transientError, openSocket, docker, zipEntries, BASE_URL, createRunner, assert, assertStatus, sleep
+    transientError, openSocket, docker, containerExec, zipEntries, BASE_URL, createRunner, assert, assertStatus, sleep
 } from './lib.mjs';
 
 const PROVISION_TIMEOUT = 10 * 60_000;
@@ -318,6 +319,39 @@ async function backupsSection() {
         assert(await readFile(id, 'ci-restore.txt') === 'original\n', 'file not restored');
         assertStatus(await api('GET', `/servers/${id}/file?path=ci-extra.txt`), 404, 'a file added after the backup');
         assert((await eventTypes(id)).includes('backup_restore'), 'no backup_restore event');
+    });
+    const linked = 'backs up a linked world, and restores it as a real folder';
+    if (!CONTAINER) run.skip(linked, 'CRAFTBOX_CONTAINER not set');
+    else await run.step(linked, async () => {
+        const shell = (script) => containerExec(['sh', '-c', `cd data/servers/${id} && ${script}`]).trim();
+        const disk = '/app/data/ci-disk';
+        shell(`rm -rf world world_nether && mkdir -p ${disk}/world/region ${disk}/world_nether ${disk}/mods`
+            + ` && echo then | tee ${disk}/world/level.dat ${disk}/world_nether/level.dat ${disk}/world/region/r.0.0.mca ${disk}/mods/a.txt`
+            + ` && ln -s ${disk}/world world && ln -s ${disk}/world_nether world_nether && ln -s ${disk}/mods ci-mods`);
+        let since = socket.mark();
+        assertStatus(await api('POST', `/servers/${id}/backups`, { name: 'CI linked' }), 202, 'backup');
+        const { backup } = (await operation(id, 'backup', since)).payload;
+        const res = await fetch(`${BASE_URL}/api/v1/servers/${id}/backups/${backup.id}/download`, { headers: { authorization: `Bearer ${key}` } });
+        const names = zipEntries(Buffer.from(await res.arrayBuffer()));
+        const missing = ['world/level.dat', 'world/region/r.0.0.mca', 'world_nether/level.dat', 'ci-mods'].filter((n) => !names.includes(n));
+        assert(missing.length === 0 && !names.includes('ci-mods/a.txt'), `missing ${missing.join(', ')}, holds ${names.filter((n) => /world|ci-mods/.test(n)).join(', ')}`);
+
+        shell(`echo now > ${disk}/world/level.dat`);
+        since = socket.mark();
+        assertStatus(await api('POST', `/servers/${id}/backups/${backup.id}/restore`), 202, 'restore');
+        const { payload } = await operation(id, 'restore', since);
+        await waitForState(api, id, ['stopped'], { timeoutMs: 60_000 });
+        assert(!payload.warning, `warned: ${payload.warning}`);
+        assert(shell('test ! -L world && test ! -L world_nether && cat world/level.dat world_nether/level.dat') === 'then\nthen', 'the world is not back');
+        assert(shell(`cat ${disk}/world/level.dat ci-mods/a.txt`) === 'now\nthen', 'something outside the folder changed');
+
+        // Its disk gone, a backup is refused rather than made without the world
+        shell('mv world world.kept && ln -s /app/data/ci-gone world');
+        const refused = await api('POST', `/servers/${id}/backups`, { name: 'CI gone' });
+        assert(refused.status === 409 && /link "world"/.test(refused.body.error), `a missing disk: ${refused.status} ${refused.text}`);
+        // The next steps start the server, so it makes a world of its own
+        shell(`rm -rf world world.kept world_nether ci-mods ${disk}`);
+        assertStatus(await api('DELETE', `/servers/${id}/backups/${backup.id}`), 200, 'delete');
     });
     await run.step('saves Properties behind a restore point', async () => {
         const since = socket.mark();

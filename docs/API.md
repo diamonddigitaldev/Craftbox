@@ -254,12 +254,24 @@ The response is `202 {"success": true, "status": "started"}` instead of the endp
 | Method | Path | Description |
 |---|---|---|
 | GET | `/servers/:id/backups` | List backups. Returns `{"backups": [{id, serverId, name, filename, size, sizeFormatted, createdAt, type}]}` |
-| POST | `/servers/:id/backups` | Create a backup. Body: `{name?, stopFirst?, startAfter?}`. Returns `202`; `409` if running without `stopFirst`, or if a backup is already in progress |
-| POST | `/servers/:id/backups/:backupId/restore` | Restore. Body: `{startAfter?}`. The server's settings come back with its files, except auto-start, which stays as it is now. Returns `202` |
+| POST | `/servers/:id/backups` | Create a backup. Body: `{name?, stopFirst?, startAfter?}`. Returns `202`; `409` if running without `stopFirst`, if a backup is already in progress, or if a linked world can't be opened. `507` if there may not be enough disk space. See [Linked worlds](#linked-worlds) |
+| POST | `/servers/:id/backups/:backupId/restore` | Restore. Body: `{startAfter?}`. The server's settings come back with its files, except auto-start, which stays as it is now. Returns `202`; `507` if there isn't enough disk space. The `restore` message's `payload.warning` names anything the backup doesn't include. See [Linked worlds](#linked-worlds) |
 | DELETE | `/servers/:id/backups/:backupId` | Delete a backup |
 | POST | `/servers/:id/backup-schedule` | Body: `{enabled, intervalHours (1–168), countdownMinutes (1–30)}`. Returns `{"backupSchedule": {...}, "nextBackupAt": ...}`. A field left out or `null` keeps its value. `400` if `enabled` isn't `true`/`false` or a number isn't a whole number in range, and then nothing is saved |
 | POST | `/servers/:id/backup-retention` | Body: `{retentionCount (0–100), retentionDays (0–365)}` (0 = unlimited). A field left out or `null` keeps its value. `400` if a number isn't a whole number in range, and then nothing is saved |
 | GET | `/servers/:id/backups/:backupId/download` | Stream the backup archive as `application/zip`, with an exact `Content-Length` read off the file rather than the record. `404` if the backup does not belong to this server |
+
+### Linked worlds
+
+A world folder can be a link to somewhere else, such as a bigger disk.
+
+- Backups and exports hold the world's files, including its Nether and End folders. Before 1.4.0 they held only the link.
+- Links out of the server's folder are followed only for worlds and the parts of them Minecraft makes, such as `region`. Any other link is stored as a link.
+- A restored world is a real folder in the server's folder. The files at the other end of the link are left alone, so they take up space until you delete them.
+- What a stored link led to isn't in the backup, so a restore keeps what the server has there now. A backup made before 1.4.0 with a linked world therefore keeps the current world.
+- An import leaves out links that lead out of the server's folder, and `warnings` names them.
+
+Disk space is checked before a server is stopped and before a restore deletes anything. A backup is compressed, so it may need less than the check asks for. The same refusals apply wherever a backup comes first: `/restart`, `/upgrade-jar`, `/edit` and `/properties` with `backup: true`. A scheduled backup that can't be made is reported as failed, and the server keeps running.
 
 
 ## Server transfer
@@ -272,7 +284,7 @@ Move a server — files, Craftbox settings, and optionally backups and event his
 
 An export never starts the server. To start it afterwards, call `POST /servers/:id/start` once the download has finished. Before 1.3.3 a `start` flag did this; it is now ignored.
 
-Requesting `backups` holds the backup lock while the archive is packed; `409` if a backup is already running. `507` if the staging area cannot hold the archive.
+Requesting `backups` holds the backup lock while the archive is packed; `409` if a backup is already running. `507` if the staging area cannot hold the archive. An export is also refused with `409` if a [linked world](#linked-worlds) can't be opened.
 
 > **The archive is packed before the response begins.** Nothing is sent until the whole `.cbx` exists, which is what makes the size knowable — a zip's length is not known until its last entry is written, and a browser given no `Content-Length` shows an indefinite "Resuming…" for the entire transfer with no size, percentage or ETA. Expect a pause on a large server before the first byte, proportional to the amount being packed. Packing failures therefore land **before** any header is sent and come back as ordinary JSON errors; only a fault while streaming an already-packed archive drops the connection mid-body. The same applies to `/servers/:id/download-zip`, `/servers/:id/plugins/download-all` and `/status/:id/mods`.
 
@@ -283,7 +295,7 @@ Archive layout (`formatVersion` 1):
 ```
 craftbox-manifest.json   manifest + full server config + group color (always)
 modenv.json              mod enable/disable environment map (always)
-server/                  full server directory (always)
+server/                  server directory, linked worlds included (always)
 backups.json             backup metadata records (optional)
 backups/<file>.zip       backup archives (optional)
 events.json              event history (optional)

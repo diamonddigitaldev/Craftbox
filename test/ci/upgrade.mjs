@@ -118,6 +118,9 @@ await run.step('fills it with a server, settings, files, a backup and a template
     }
     await ok('schedule', 'POST', `/servers/${id}/backup-schedule`, { enabled: true, intervalHours: 24, countdownMinutes: 5 });
 
+    // Releases before 1.4.0 backed up a linked world as a link alone
+    docker(['exec', '-u', 'craftbox', '-w', `/app/data/servers/${id}`, OLD, 'sh', '-c',
+        'mkdir /app/data/ci-disk && echo linked > /app/data/ci-disk/level.dat && ln -s /app/data/ci-disk ci-linked']);
     assertStatus(await api('POST', `/servers/${id}/backups`, { name: 'CI old backup' }), 202, 'backup');
     const deadline = Date.now() + 120_000;
     while (!(await api('GET', `/servers/${id}/backups`)).body?.backups?.length) {
@@ -221,6 +224,17 @@ await run.step('starts the server on the new version', async () => {
     });
     assertStatus(await api('POST', `/servers/${server.id}/stop`), 200, 'stop');
     await waitForState(api, server.id, ['stopped'], { timeoutMs: 120_000 });
+});
+await run.step('restores the old backup, keeping the linked world it lacks', async () => {
+    const [backup] = (await api('GET', `/servers/${server.id}/backups`)).body.backups;
+    assertStatus(await api('POST', `/servers/${server.id}/edit-file`, { filePath: 'ci-upgrade.txt', content: 'changed\n' }), 200, 'change');
+    assertStatus(await api('POST', `/servers/${server.id}/backups/${backup.id}/restore`), 202, 'restore');
+    await waitForState(api, server.id, ['stopped'], { timeoutMs: 120_000 });
+    const events = (await api('GET', `/servers/${server.id}/events?limit=5`)).body.events.map((e) => e.type);
+    assert(events.includes('backup_restore'), `events: ${events.join(', ')}`);
+    assert((await api('GET', `/servers/${server.id}/file?path=ci-upgrade.txt`)).body?.file?.content === 'from the old version\n', 'file not restored');
+    const world = docker(['exec', '-w', `/app/data/servers/${server.id}`, NEW, 'sh', '-c', 'test -L ci-linked && cat ci-linked/level.dat']).trim();
+    assert(world === 'linked', `the linked world: ${world}`);
 });
 
 // Keep the containers for their logs if anything failed; CI throws them away
