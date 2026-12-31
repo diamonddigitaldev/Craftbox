@@ -2031,7 +2031,11 @@ const importServerHandler = async (req, res) => {
 
                 // Extract server files (streamed, so any archive size works)
                 const refused = describeRefused(await extractServerEntries(zip, serverDir, serverEntries));
-                if (refused) warnings.push(refused);
+                if (refused) {
+                    warnings.push(refused);
+                    log('warn', `Import of "${trimmedName}": ${refused}`);
+                    logEvent(finalId, 'action', refused, { initiatedBy }).catch(() => {});
+                }
                 await fs.promises.mkdir(path.join(serverDir, 'logs'), { recursive: true });
 
                 const streamEntryTo = (entryName, target) => new Promise((resolve, reject) => {

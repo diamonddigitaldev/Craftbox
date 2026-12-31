@@ -252,9 +252,10 @@ async function planServerCopy(sourceDir, newDir, { includeWorld, archive = null 
         if (relative === '.') return looseWorld;
         if (worlds.has(relative) || await isWorld(path.join(root, relative))) return true;
         if (/^(?:DIM-?\d+|players)$/i.test(path.basename(relative))) return holdsParts(path.dirname(relative));
-        // dimensions/<namespace>/<name>
-        const dimensions = path.dirname(path.dirname(relative));
-        return path.basename(dimensions) === 'dimensions' && holdsParts(path.dirname(dimensions));
+        // dimensions/<namespace>/<name>, where the name can have folders too
+        const parts = relative.split(path.sep);
+        const at = parts.lastIndexOf('dimensions', -3);
+        return at !== -1 && holdsParts(parts.slice(0, at).join(path.sep) || '.');
     }
 
     // A disk that isn't mounted often leaves an empty folder where it goes. The

@@ -407,7 +407,40 @@ test('a restore keeps lost+found, and is refused if a folder can\'t be emptied',
     fs.mkdirSync(locked, { mode: 0 });
     t.after(() => { for (const folder of [found, locked]) fs.chmodSync(folder, 0o755); });
     await assert.rejects(restoreBackup(id, backup.id), { code: 'EACCES' });
+    state = 'running';
+    assert.equal((await post(`/servers/${id}/backups/${backup.id}/restore`)).status, 409);
+    assert.deepEqual(calls, [], 'the server was not stopped');
     assert.equal(read(dir, 'world', 'level.dat'), 'now', 'nothing was deleted');
+});
+
+test('a file deleted while a restore is checked is no reason to refuse it', async (t) => {
+    const { id, dir } = await setup();
+    const backup = await createBackup(id, 'One');
+    write(path.join(dir, 'session.tmp'));
+    const lstat = fs.promises.lstat;
+    t.mock.method(fs.promises, 'lstat', async (place, ...rest) => {
+        if (String(place).endsWith('session.tmp')) fs.rmSync(place, { force: true });
+        return lstat(place, ...rest);
+    });
+    await checkRestore(id, backup.id);
+});
+
+test('an import logs and records a link that could not be made', async (t) => {
+    const { id, dir } = await setup();
+    write(path.join(dir, 'saves', 'main', 'level.dat'));
+    linkDir(path.join(dir, 'saves', 'main'), path.join(dir, 'world'));
+    const archive = await (await fetch(`${url}/servers/${id}/export`)).arrayBuffer();
+    const refuse = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+    t.mock.method(fs.promises, 'symlink', refuse('EPERM'));
+    t.mock.method(fs.promises, 'cp', refuse('ENOSPC'));
+    const form = new FormData();
+    form.append('archive', new Blob([archive]), 'One.cbx');
+    const imported = await (await fetch(`${url}/servers/import`, { method: 'POST', body: form })).json();
+    const { payload } = await finished('import');
+    const said = `Couldn't restore the link "world".`;
+    assert.ok(payload.warnings.includes(said));
+    const events = (await db.eventsDb.all()).map(e => e.value).filter(e => e.serverId === imported.server.id);
+    assert.ok(events.some(e => e.message === said), JSON.stringify(events));
 });
 
 test('links stay within the folder when the data folder is a link itself', async (t) => {
@@ -521,7 +554,7 @@ test('player data on a disk that is missing stops the backup', async () => {
     await assert.rejects(planBackup(id), { status: 409, message: /"world\/playerdata" can't be opened/ });
     fs.unlinkSync(path.join(dir, 'world', 'playerdata'));
 
-    for (const place of ['world/players/data', 'world/DIM1/data', 'world/dimensions/mod/moon/region']) {
+    for (const place of ['world/players/data', 'world/DIM1/data', 'world/dimensions/mod/moon/region', 'world/dimensions/mod/planets/moon/region']) {
         linkDir(path.join(disk, 'gone'), path.join(dir, place));
         await assert.rejects(planBackup(id), { status: 409, message: new RegExp(`"${place}" can't be opened`) }, place);
         fs.unlinkSync(path.join(dir, place));

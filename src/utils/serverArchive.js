@@ -205,8 +205,8 @@ async function makeLink(target, place, { isOutside = false } = {}) {
  *
  * Returns the paths to `remove`, the size of them as `freed`, the links to make
  * again as `relink`, and as `kept` and `missing` the names the backup lacks.
- * `needed` is the space the backup's files take up. Throws if a folder that has
- * to go can't be read, as it couldn't be emptied either.
+ * `needed` is the space the backup's files take up. Throws, with a status, if a
+ * folder that has to go can't be read, as it couldn't be emptied either.
  */
 async function planRestore(serverDir, { files, links, bytes }) {
     const root = await fs.promises.realpath(serverDir);
@@ -250,18 +250,25 @@ async function planRestore(serverDir, { files, links, bytes }) {
 
     // What to remove in a folder, and whether that is all it holds. A folder that
     // keeps something stays, and so does one that is a disk of its own.
+    // A running server can delete one meanwhile.
+    const orGone = (err) => {
+        if (err.code === 'ENOENT') return null;
+        throw Object.assign(err, { status: 409 });
+    };
     const collect = async (folder, dev) => {
         const found = { remove: [], isAll: true };
-        for (const name of await fs.promises.readdir(folder)) {
+        for (const name of await fs.promises.readdir(folder).catch(orGone) || []) {
             const place = path.join(folder, name);
-            const stat = name === DISK_FOLDER || keep.some(kept => isWithin(kept, place)) ? null : await fs.promises.lstat(place);
+            const isKept = name === DISK_FOLDER || keep.some(kept => isWithin(kept, place));
+            const stat = isKept ? null : await fs.promises.lstat(place).catch(orGone);
+            if (!stat && !isKept) continue;
             const inner = stat?.isDirectory() ? await collect(place, stat.dev) : null;
             if (stat && (!inner || (inner.isAll && stat.dev === dev))) {
                 found.remove.push(place);
                 if (stat.isFile()) plan.freed += stat.size;
             } else {
                 found.isAll = false;
-                if (inner) found.remove.push(...inner.remove);
+                for (const each of inner?.remove || []) found.remove.push(each);
             }
         }
         return found;
