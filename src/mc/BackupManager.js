@@ -9,7 +9,8 @@ const { log } = require('../utils/log');
 const { formatSize } = require('../utils/formatSize');
 const { planServerArchive } = require('../utils/serverCopy');
 const {
-    addServerFiles, assertFits, readServerEntries, extractServerEntries, planRestore, relinkServerFiles, describeGaps
+    addServerFiles, assertFits, readServerEntries, extractServerEntries, planRestore, relinkServerFiles, describeGaps,
+    describeRefused
 } = require('../utils/serverArchive');
 
 // Prevent concurrent backups for the same server
@@ -241,7 +242,7 @@ async function restoreBackup(serverId, backupId) {
         const refused = await extractServerEntries(zip, serverDir, {
             ...entries, files: entries.files.filter(file => file.name !== 'craftbox-config.json')
         });
-        plan.missing.push(...refused, ...await relinkServerFiles(plan));
+        refused.push(...await relinkServerFiles(plan));
 
         // Restore server DB config from backup if present
         if (hasConfig) {
@@ -267,7 +268,7 @@ async function restoreBackup(serverId, backupId) {
             }
         }
 
-        const warning = describeGaps(plan);
+        const warning = [describeGaps(plan), describeRefused(refused)].filter(Boolean).join(' ') || null;
         if (warning) log('warn', `[${server.name}] ${warning}`);
         log('info', `[${server.name}] Backup restored successfully.`);
         return { warning };

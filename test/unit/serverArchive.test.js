@@ -308,6 +308,13 @@ test('a real world is never replaced by a link that led out of the folder', asyn
     assert.equal(read(dir, 'world', 'level.dat'), 'the only copy');
 });
 
+test('an older backup says so when the world it links to is empty now', async () => {
+    const { id, dir, disk } = await setup();
+    linkDir(disk, path.join(dir, 'world'));
+    assert.deepEqual(await restoreBackup(id, (await oldBackup(id, dir)).id),
+        { warning: `This backup doesn't include "world", so the current one was kept.` });
+});
+
 // ── Archives that were not made by Craftbox ──
 
 test('no archive can write or link outside the folder', async () => {
@@ -368,6 +375,68 @@ test('a disk that holds no links gets a copy instead', async (t) => {
     assert.deepEqual(await restoreBackup(id, backup.id), { warning: null });
     assert.equal(isLink(dir, 'world'), false);
     assert.equal(read(dir, 'world', 'level.dat'), 'level');
+
+    // Whatever the order, a copy holds what else was linked into it
+    const second = await backupOf(id, archive => {
+        archive.append('level', { name: 'saves/main/level.dat' });
+        archive.append('region', { name: 'fast/r.0.0.mca' });
+        archive.symlink('world', 'saves/main');
+        archive.symlink('saves/main/region', '../../fast');
+    });
+    assert.deepEqual(await restoreBackup(id, second.id), { warning: null });
+    assert.equal(read(dir, 'world', 'region', 'r.0.0.mca'), 'region');
+
+    t.mock.method(fs.promises, 'cp', async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); });
+    assert.deepEqual(await restoreBackup(id, backup.id), { warning: `Couldn't restore the link "world".` });
+});
+
+test('a restore keeps lost+found, and is refused if a folder can\'t be emptied', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
+    const { id, dir } = await setup();
+    write(path.join(dir, 'world', 'level.dat'), 'then');
+    const found = path.join(dir, 'world', 'lost+found');
+    fs.mkdirSync(found, { mode: 0 });
+    const backup = await createBackup(id, 'One');
+    write(path.join(dir, 'world', 'level.dat'), 'now');
+    write(path.join(dir, 'world', 'added.txt'));
+    assert.deepEqual(await restoreBackup(id, backup.id), { warning: null });
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'world')).sort(), ['level.dat', 'lost+found']);
+    assert.equal(read(dir, 'world', 'level.dat'), 'then');
+
+    write(path.join(dir, 'world', 'level.dat'), 'now');
+    const locked = path.join(dir, 'zz');
+    fs.mkdirSync(locked, { mode: 0 });
+    t.after(() => { for (const folder of [found, locked]) fs.chmodSync(folder, 0o755); });
+    await assert.rejects(restoreBackup(id, backup.id), { code: 'EACCES' });
+    assert.equal(read(dir, 'world', 'level.dat'), 'now', 'nothing was deleted');
+});
+
+test('links stay within the folder when the data folder is a link itself', async (t) => {
+    const { id, dir } = await setup();
+    write(path.join(dir, 'saves', 'main', 'level.dat'));
+    linkDir(path.join(dir, 'saves', 'main'), path.join(dir, 'world'));
+    const backup = await createBackup(id, 'One');
+    const real = db.SERVERS_DIR;
+    const entry = path.join(base, 'deep', 'er', 'servers');
+    linkDir(real, entry);
+    const { readServerEntries, extractServerEntries } = require('../../src/utils/serverArchive');
+    const copy = path.join(real, crypto.randomUUID());
+    fs.mkdirSync(copy);
+    const zip = new StreamZip.async({ file: zipOf(backup) });
+    t.after(() => zip.close());
+    const place = path.join(entry, path.basename(copy));
+    assert.deepEqual(await extractServerEntries(zip, place, await readServerEntries(zip, place)), []);
+    const target = fs.readlinkSync(path.join(copy, 'world')).replace(/[\\/]+$/, '');
+    assert.equal(target, process.platform === 'win32' ? path.join(copy, 'saves', 'main') : 'saves/main');
+});
+
+test('a link that can no longer be made is named', async () => {
+    const { id, dir, disk } = await setup();
+    write(path.join(dir, 'logs', 'latest.log'));
+    linkDir(path.join(dir, 'logs'), path.join(dir, 'web'));
+    const backup = await createBackup(id, 'One');
+    fs.rmSync(path.join(dir, 'logs'), { recursive: true });
+    linkDir(disk, path.join(dir, 'logs'));
+    assert.deepEqual(await restoreBackup(id, backup.id), { warning: `Couldn't restore the link "web".` });
 });
 
 // ── Which links are followed ──
@@ -445,10 +514,25 @@ test('a world on a disk that is missing stops the backup, but no other dead link
 test('player data on a disk that is missing stops the backup', async () => {
     const { id, dir, disk } = await setup();
     write(path.join(dir, 'world', 'level.dat'));
-    linkDir(path.join(disk, 'gone'), path.join(dir, 'world', 'datapacks', 'one', 'data'));
+    // Folders with such a name that aren't the world's own
+    for (const place of ['world/datapacks/one/data', 'world/somemod/data']) linkDir(path.join(disk, 'gone'), path.join(dir, place));
     await planBackup(id);
     linkDir(path.join(disk, 'gone'), path.join(dir, 'world', 'playerdata'));
     await assert.rejects(planBackup(id), { status: 409, message: /"world\/playerdata" can't be opened/ });
+    fs.unlinkSync(path.join(dir, 'world', 'playerdata'));
+
+    for (const place of ['world/players/data', 'world/DIM1/data', 'world/dimensions/mod/moon/region']) {
+        linkDir(path.join(disk, 'gone'), path.join(dir, place));
+        await assert.rejects(planBackup(id), { status: 409, message: new RegExp(`"${place}" can't be opened`) }, place);
+        fs.unlinkSync(path.join(dir, place));
+    }
+
+    // Loose in the server's folder, where plugins are too
+    write(path.join(dir, 'server.properties'), 'level-name=.\n');
+    linkDir(path.join(disk, 'gone'), path.join(dir, 'plugins', 'Foo', 'data'));
+    await planBackup(id);
+    linkDir(path.join(disk, 'gone'), path.join(dir, 'playerdata'));
+    await assert.rejects(planBackup(id), { status: 409 });
 });
 
 test('a world linked to an empty folder stops the backup once the server has run', async () => {

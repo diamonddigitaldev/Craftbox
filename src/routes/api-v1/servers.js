@@ -47,7 +47,7 @@ const {
 const { readConsoleTail } = require('../../utils/consoleLog');
 const { cleanupServerData } = require('../../utils/serverCleanup');
 const { planServerArchive, planServerCopy, runServerCopy } = require('../../utils/serverCopy');
-const { addServerFiles, assertFits, readServerEntries, extractServerEntries, nameList } = require('../../utils/serverArchive');
+const { addServerFiles, assertFits, readServerEntries, extractServerEntries, describeRefused, nameList } = require('../../utils/serverArchive');
 const { portClashWarnings, serverIpOf } = require('../../utils/portClash');
 const { installModpack, parseMrpack, resolveLoader, pickLoaderFromArray } = require('../../mc/modpackInstaller');
 const { assertWhitelistedUrl } = require('../../utils/httpDownload');
@@ -2030,7 +2030,8 @@ const importServerHandler = async (req, res) => {
                 await fs.promises.mkdir(serverDir, { recursive: true });
 
                 // Extract server files (streamed, so any archive size works)
-                await extractServerEntries(zip, serverDir, serverEntries);
+                const refused = describeRefused(await extractServerEntries(zip, serverDir, serverEntries));
+                if (refused) warnings.push(refused);
                 await fs.promises.mkdir(path.join(serverDir, 'logs'), { recursive: true });
 
                 const streamEntryTo = (entryName, target) => new Promise((resolve, reject) => {

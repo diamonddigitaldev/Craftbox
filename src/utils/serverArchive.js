@@ -3,8 +3,7 @@ const path = require('path');
 const { pipeline } = require('stream/promises');
 const { formatSize } = require('./formatSize');
 const { leadsInside } = require('./pathSafety');
-const { getDirectorySize } = require('./resourceStats');
-const { isWithin, planServerArchive } = require('./serverCopy');
+const { DISK_FOLDER, isWithin, planServerArchive } = require('./serverCopy');
 
 const LINK_MODE = 0o120000;
 // The longest path Linux allows. A link's entry holds only where it leads.
@@ -116,10 +115,11 @@ function followInside(links, { relative, target }) {
 
 /**
  * Unpack sorted entries into the server's folder. Nothing is written through a
- * link that leads out of it. Returns the names of any links the disk refused.
+ * link that leads out of it. Returns the names of any links that couldn't be made.
  */
 async function extractServerEntries(zip, serverDir, { files, dirs, links }) {
-    const root = path.resolve(serverDir);
+    // Both ends of a link need it, or the link would lead out and back in
+    const root = await fs.promises.realpath(serverDir);
     // Few folders hold most files, so each is only checked once
     const checked = new Map();
     const openFolder = async (folder) => {
@@ -141,17 +141,38 @@ async function extractServerEntries(zip, serverDir, { files, dirs, links }) {
     }
     // Last, so that no file above was written through one
     const refused = [];
+    let copies = [];
     for (const { relative, inside } of links) {
         if (inside === null) continue;
-        const [place, target] = [path.join(root, relative), path.join(root, inside)];
-        if (!await openFolder(path.dirname(place)) || !leadsInside(root, target)) continue;
-        if (!await makeLink(target, place)) refused.push(relative.split(path.sep).join('/'));
+        const link = {
+            name: relative.split(path.sep).join('/'), place: path.join(root, relative), target: path.join(root, inside)
+        };
+        if (!await openFolder(path.dirname(link.place)) || !leadsInside(root, link.target)) refused.push(link.name);
+        else if (!await makeLink(link.target, link.place)) copies.push(link);
+    }
+    // A disk that holds no links gets copies. One that others are copied into
+    // waits for them, or it would lack what they hold.
+    while (copies.length > 0) {
+        const next = copies.find(({ target }) =>
+            !copies.some(({ place }) => place !== target && isWithin(target, place))) || copies[0];
+        copies = copies.filter(link => link !== next);
+        if (!await copyInstead(next)) refused.push(next.name);
     }
     return refused;
 }
 
-// Make a link at `place`. On a disk that holds no links, one within the server's
-// folder becomes a copy. Returns false if there is nothing at `place` after all.
+async function copyInstead({ target, place }) {
+    if (!fs.existsSync(target) || fs.existsSync(place)) return false;
+    try {
+        await fs.promises.cp(target, place, { recursive: true });
+        return true;
+    } catch {
+        await fs.promises.rm(place, { recursive: true, force: true });
+        return false;
+    }
+}
+
+// Make a link at `place`. Returns false if that isn't possible there.
 async function makeLink(target, place, { isOutside = false } = {}) {
     const stat = await fs.promises.stat(target).catch(() => null);
     const isDir = !!stat?.isDirectory();
@@ -167,15 +188,9 @@ async function makeLink(target, place, { isOutside = false } = {}) {
         }
         return true;
     } catch (err) {
-        if (err.code === 'EEXIST') return true; // kept from before
+        // One may have been kept from before
+        if (err.code === 'EEXIST') return (await fs.promises.lstat(place)).isSymbolicLink();
         if (!NO_LINKS.includes(err.code)) throw err;
-    }
-    if (!stat || isOutside) return false;
-    try {
-        await fs.promises.cp(target, place, { recursive: true });
-        return true;
-    } catch {
-        await fs.promises.rm(place, { recursive: true, force: true });
         return false;
     }
 }
@@ -190,7 +205,8 @@ async function makeLink(target, place, { isOutside = false } = {}) {
  *
  * Returns the paths to `remove`, the size of them as `freed`, the links to make
  * again as `relink`, and as `kept` and `missing` the names the backup lacks.
- * `needed` is the space the backup's files take up.
+ * `needed` is the space the backup's files take up. Throws if a folder that has
+ * to go can't be read, as it couldn't be emptied either.
  */
 async function planRestore(serverDir, { files, links, bytes }) {
     const root = await fs.promises.realpath(serverDir);
@@ -199,16 +215,17 @@ async function planRestore(serverDir, { files, links, bytes }) {
     const keep = [logs];
     const outside = links.filter(({ inside }) => inside === null);
     // The links that a backup made now would follow to a world
-    const followed = outside.length === 0 ? null : await planServerArchive(root).then(
-        ({ entries }) => new Set(entries.filter(entry => entry.type !== 'link').map(entry => entry.name)), () => null);
+    const now = outside.length === 0 ? null : await planServerArchive(root).catch(() => null);
+    const followed = new Set(now?.entries.filter(entry => entry.type !== 'link').map(entry => entry.name));
+    const isWorldLink = ({ relative }, name) => !now || followed.has(name) || (now.world !== null && isWithin(relative, now.world));
     for (const link of outside) {
         const name = link.relative.split(path.sep).join('/');
         const place = path.join(root, link.relative);
-        const now = await fs.promises.lstat(place).catch(() => null);
+        const stat = await fs.promises.lstat(place).catch(() => null);
         const parent = await fs.promises.realpath(path.dirname(place)).catch(() => null);
         const isInside = parent !== null && isWithin(root, parent);
         // A folder it's in is a link itself, and is about to become a real one
-        if (!now || (!isInside && !now.isSymbolicLink())) {
+        if (!stat || (!isInside && !stat.isSymbolicLink())) {
             plan.missing.push(name);
             continue;
         }
@@ -219,8 +236,8 @@ async function planRestore(serverDir, { files, links, bytes }) {
             plan.relink.push({ name, place, target });
         }
         const before = path.resolve(path.dirname(place), link.target);
-        const isSame = now.isSymbolicLink() && await leadsToSame(place, before);
-        if (!isSame || !followed || followed.has(name)) plan.kept.push(name);
+        const isSame = stat.isSymbolicLink() && await leadsToSame(place, before);
+        if (!isSame || isWorldLink(link, name)) plan.kept.push(name);
     }
 
     // The logs are written over, not removed
@@ -231,20 +248,25 @@ async function planRestore(serverDir, { files, links, bytes }) {
         else plan.freed += fs.statSync(place, { throwIfNoEntry: false })?.size || 0;
     }
 
-    const collect = async (folder) => {
+    // What to remove in a folder, and whether that is all it holds. A folder that
+    // keeps something stays, and so does one that is a disk of its own.
+    const collect = async (folder, dev) => {
+        const found = { remove: [], isAll: true };
         for (const name of await fs.promises.readdir(folder)) {
             const place = path.join(folder, name);
-            if (keep.some(kept => isWithin(kept, place))) continue;
-            const stat = await fs.promises.lstat(place);
-            if (stat.isDirectory() && keep.some(kept => isWithin(place, kept))) {
-                await collect(place);
+            const stat = name === DISK_FOLDER || keep.some(kept => isWithin(kept, place)) ? null : await fs.promises.lstat(place);
+            const inner = stat?.isDirectory() ? await collect(place, stat.dev) : null;
+            if (stat && (!inner || (inner.isAll && stat.dev === dev))) {
+                found.remove.push(place);
+                if (stat.isFile()) plan.freed += stat.size;
             } else {
-                plan.remove.push(place);
-                plan.freed += stat.isDirectory() ? getDirectorySize(place) : stat.isFile() ? stat.size : 0;
+                found.isAll = false;
+                if (inner) found.remove.push(...inner.remove);
             }
         }
+        return found;
     };
-    await collect(root);
+    plan.remove = (await collect(root, (await fs.promises.lstat(root)).dev)).remove;
     return plan;
 }
 
@@ -255,7 +277,7 @@ async function leadsToSame(link, target) {
 
 /**
  * Make the links again that planRestore found, once the files are back. Returns
- * the names of any the disk refused.
+ * the names of any that couldn't be made.
  */
 async function relinkServerFiles({ relink }) {
     const refused = [];
@@ -269,6 +291,9 @@ async function relinkServerFiles({ relink }) {
 // `"world"`, or `"world" and 2 more`
 const nameList = (names) => `"${names[0]}"${names.length > 1 ? ` and ${names.length - 1} more` : ''}`;
 
+/** What to say about links that couldn't be made, if there are any. */
+const describeRefused = (names) => names.length > 0 ? `Couldn't restore the link ${nameList(names)}.` : null;
+
 /** What to say about the names a backup lacks, or null if there are none. */
 function describeGaps({ kept, missing }) {
     const said = [];
@@ -281,5 +306,5 @@ function describeGaps({ kept, missing }) {
 
 module.exports = {
     addServerFiles, assertFits, readServerEntries, extractServerEntries,
-    planRestore, relinkServerFiles, describeGaps, nameList
+    planRestore, relinkServerFiles, describeGaps, describeRefused, nameList
 };

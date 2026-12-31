@@ -37,10 +37,8 @@ function refusal(message) {
 
 // The names Minecraft gives a world's region files, and its files for each player
 const WORLD_FILE = /^(?:r\.-?\d+\.-?\d+\.mca|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:dat|json))$/i;
-// The parts of a world that can't be left out without saying so. A datapack has
-// a data folder too, which isn't one.
+// The parts of a world that can't be left out without saying so
 const WORLD_PART = /^(?:region|entities|poi|dimensions|DIM-?\d+|playerdata|players|stats|advancements|data)$/i;
-const isWorldPart = (relative) => WORLD_PART.test(path.basename(relative)) && !relative.split(path.sep).includes('datapacks');
 // Linux keeps this at the root of a disk, for root alone to read
 const DISK_FOLDER = 'lost+found';
 
@@ -82,13 +80,14 @@ async function isPartOfWorld(folder, relative) {
  * - The logs are included.
  *
  * `action` is what the refusal says can't be done to the world. Without it a
- * world that can't be read stays a link. Returns { entries, bytes }. An entry's `name` is its place in the archive, and `from`
+ * world that can't be read stays a link. Returns { entries, bytes, world }, where
+ * `world` is the main world's place in the folder, or null if it has none. An entry's `name` is its place in the archive, and `from`
  * the file or folder to read. A link has a `target` instead: relative when it
  * leads within the folder, and absolute when it doesn't.
  */
 async function planServerArchive(serverDir, { action = null } = {}) {
     const root = await fs.promises.realpath(serverDir);
-    const { steps, bytes } = await planServerCopy(root, root, { includeWorld: true, archive: { action } });
+    const { steps, bytes, world } = await planServerCopy(root, root, { includeWorld: true, archive: { action } });
     const entries = [];
     for (const { type, from, to, target } of steps) {
         const name = path.relative(root, to).split(path.sep).join('/');
@@ -101,7 +100,7 @@ async function planServerArchive(serverDir, { action = null } = {}) {
             entries.push({ type, name, target });
         }
     }
-    return { entries, bytes };
+    return { entries, bytes, world };
 }
 
 /**
@@ -192,7 +191,7 @@ async function planServerCopy(sourceDir, newDir, { includeWorld, archive = null 
             target = await fs.promises.realpath(from);
         } catch {
             // The world may be on a disk that isn't there right now
-            if (archive) refuseIfMissed(relative, inWorld);
+            if (archive) await refuseIfMissed(relative, inWorld);
             else if (inWorld || (includeWorld && isNear(current, relative))) throw cannotOpen(relative, 'copied');
             if (archive || (!isProperties && !isNear([...worlds], relative))) await keepLink(from, to);
             return;
@@ -208,7 +207,7 @@ async function planServerCopy(sourceDir, newDir, { includeWorld, archive = null 
         const loops = parents.some(parent => isWithin(target, parent));
         if (archive) {
             if (loops) return keepLink(from, to, target);
-            if (await isUnreadable(target)) refuseIfMissed(relative, inWorld);
+            if (await isUnreadable(target)) await refuseIfMissed(relative, inWorld);
             if (await isEmptyWorld(target, relative)) {
                 throw refusal(`The world can't be ${archive.action} because the link "${shown(relative)}" leads to an empty folder.`);
             }
@@ -239,11 +238,23 @@ async function planServerCopy(sourceDir, newDir, { includeWorld, archive = null 
         refusal(`The world can't be ${action} because the link "${shown(relative)}" can't be opened.`);
 
     // An archive without the world, or without a part of it, isn't made quietly
-    function refuseIfMissed(relative, inWorld) {
+    async function refuseIfMissed(relative, inWorld) {
         if (!archive.action) return;
-        if ((inWorld && isWorldPart(relative)) || current.some(world => isWithin(relative, world))) {
+        if ((inWorld && await isWorldPart(relative)) || current.some(world => isWithin(relative, world))) {
             throw cannotOpen(relative, archive.action);
         }
+    }
+
+    // Whether `relative` is where Minecraft keeps such a part. A mod or datapack
+    // in a world can have a data folder of its own, which isn't one.
+    const isWorldPart = (relative) => WORLD_PART.test(path.basename(relative)) && holdsParts(path.dirname(relative));
+    async function holdsParts(relative) {
+        if (relative === '.') return looseWorld;
+        if (worlds.has(relative) || await isWorld(path.join(root, relative))) return true;
+        if (/^(?:DIM-?\d+|players)$/i.test(path.basename(relative))) return holdsParts(path.dirname(relative));
+        // dimensions/<namespace>/<name>
+        const dimensions = path.dirname(path.dirname(relative));
+        return path.basename(dimensions) === 'dimensions' && holdsParts(path.dirname(dimensions));
     }
 
     // A disk that isn't mounted often leaves an empty folder where it goes. The
@@ -261,7 +272,7 @@ async function planServerCopy(sourceDir, newDir, { includeWorld, archive = null 
     async function holdsWorlds(folder, relative) {
         for (const name of await namesIn(folder)) {
             const [inner, place] = [path.join(folder, name), path.join(relative, name)];
-            if (await isUnreadable(inner)) refuseIfMissed(place, false);
+            if (await isUnreadable(inner)) await refuseIfMissed(place, false);
             if (await isWorld(inner)) return true;
             if (isAroundWorld(place) && (await isPartOfWorld(inner, place) || await holdsWorlds(inner, place))) return true;
         }
@@ -281,7 +292,7 @@ async function planServerCopy(sourceDir, newDir, { includeWorld, archive = null 
         children.sort((a, b) => a.stat.isSymbolicLink() - b.stat.isSymbolicLink());
         for (const { name, stat } of children) {
             const [inner, place] = [path.join(folder, name), path.join(relative, name)];
-            if (await isUnreadable(inner)) refuseIfMissed(place, false);
+            if (await isUnreadable(inner)) await refuseIfMissed(place, false);
             if (stat.isSymbolicLink()) {
                 await walkLink(inner, place, false, chain);
             } else if (await isWorld(inner) || (isAroundWorld(place) && await isPartOfWorld(inner, place))) {
@@ -328,7 +339,7 @@ async function planServerCopy(sourceDir, newDir, { includeWorld, archive = null 
         if (inside === null) return [step];
         return isLeftOut(inside) ? [] : [{ ...step, target: path.join(newDir, inside), relative: true }];
     });
-    return { steps: settled, bytes };
+    return { steps: settled, bytes, world: current[0] ?? null };
 }
 
 /** Make the copy planServerCopy worked out. */
@@ -353,4 +364,4 @@ async function runServerCopy({ steps }) {
     }
 }
 
-module.exports = { isWithin, planServerArchive, planServerCopy, runServerCopy };
+module.exports = { DISK_FOLDER, isWithin, planServerArchive, planServerCopy, runServerCopy };
