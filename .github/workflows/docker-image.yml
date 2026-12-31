@@ -50,6 +50,7 @@ jobs:
         name: Look the version up on Docker Hub
         id: hub
         run: |
+          set -o pipefail
           THERE=$(node .github/scripts/image-tags.mjs on-docker-hub "$TAG")
           echo "The image for $TAG is on Docker Hub: $THERE"
           if [[ "$THERE" == yes ]]; then

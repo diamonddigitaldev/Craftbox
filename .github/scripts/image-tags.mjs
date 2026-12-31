@@ -10,10 +10,10 @@
 // So a tag never moves to a lower version, and a fix to an old line moves only
 // that line's tags. An exact version's tag is made once, and never moves.
 //
-// A release runs the workflow in its own tag, and 1.3.1 and earlier don't have
+// A release runs the workflow in its own tag, and 1.3.3 and earlier don't have
 // this. Copy this script and docker-image.yml to an old line before releasing
-// from it, and never re-run the publish job of 1.3.1 or earlier: either one
-// would move "latest" back.
+// from it, and never re-run the publish job of 1.3.3 or earlier: it would
+// replace that version's image, and 1.3.1 or earlier would move "latest" back.
 //
 // It goes by published releases, not images. If a newer release's image failed,
 // re-run that release to move the tags. Nothing here can delete next from
@@ -160,7 +160,8 @@ export function checkImage(releases, tags, { now, justReleased }) {
     for (const tag of new Set([...Object.keys(targets), ...[...tags.keys()].filter((t) => !parse(t))])) {
         const [got, want] = [tags.get(tag), targets[tag] ?? null];
         if (want ? got && tags.has(want) && got.digest === tags.get(want).digest : !got) continue;
-        if (waiting.includes(want)) continue;
+        // A tag that should be gone waits for the newest stable release's image.
+        if (waiting.includes(want ?? targets.latest)) continue;
         const named = !got ? 'nothing' : versionsOf.get(got.digest)?.join(' and ') ?? `an image with no version, ${got.digest}`;
         problems.push({
             problem: `${tag} points to ${named}, and should ${want ? `point to ${want}` : 'be gone'}.`,

@@ -52,6 +52,10 @@ test('next ends with 1.4.0', async () => {
     assert.equal(await tags('1.5.0-beta.1', [...RELEASED, '1.4.0']), '1.5.0-beta.1 alpha beta');
     assert.deepEqual(await wrong([...RELEASED, '1.4.0']), []);
     assert.deepEqual(await wrong([...RELEASED, '1.4.0'], { next: '1.4.0' }), ['next points to 1.4.0, and should be gone.']);
+    // Until 1.4.0's image is up, it's still right where it was.
+    const [versions, ages] = [[...RELEASED, '1.4.0'], { '1.4.0': 0 }];
+    const before = await hub(versions, { '1.4.0': null, 1: '1.3.1', 1.4: null, latest: '1.3.1', beta: '1.3.1', alpha: '1.3.1', next: '1.3.1' }, ages);
+    assert.deepEqual(await problems(releases(versions, ages), before), []);
 });
 
 test('no tag moves to a lower version', async () => {
