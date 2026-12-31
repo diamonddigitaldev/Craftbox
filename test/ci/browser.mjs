@@ -265,12 +265,12 @@ if (signedIn && vanilla && fabric) {
         const line = () => page.eval(`document.getElementById('statusPagePublic-help').innerText.trim()`);
         for (const id of ['autoRestart', 'autoStart', 'statusPagePublic']) {
             const before = (await api('GET', `/servers/${vanilla.id}`)).body.server[id];
-            const said = await line();
             await page.click(`#${id}`);
             await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: `${id} to save` });
             const after = (await api('GET', `/servers/${vanilla.id}`)).body.server[id];
             assert(!!after === !before, `${id} was ${before}, now ${after}`);
-            assert((await line() !== said) === (id === 'statusPagePublic'), `the status page line after ${id}: ${await line()}`);
+            const isPublic = (await api('GET', `/servers/${vanilla.id}`)).body.server.statusPagePublic;
+            assert((isPublic ? /^Anyone/ : /direct link/).test(await line()), `the status page is ${isPublic ? 'public' : 'unlisted'}, but it says: ${await line()}`);
             await page.eval(`document.querySelectorAll('.toast').forEach((t) => t.remove())`);
         }
 

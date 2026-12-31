@@ -214,6 +214,9 @@ img {
 .form-switch .form-check-input {
     position: relative;
     background-image: none;
+    /* Again, as Bootstrap's own rule for a toggle would win. */
+    transition: background-color var(--control-change) var(--control-ease),
+                border-color var(--control-change) var(--control-ease);
 }
 
 .form-switch .form-check-input::before {
