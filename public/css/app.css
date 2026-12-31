@@ -125,6 +125,294 @@ img {
     }
 }
 
+/* ---- Tick Boxes and Toggles ---- */
+/* The same look and movement as Diamond Digital's desktop apps. Bootstrap draws
+   the tick and the knob as background images, which can't move, so they're drawn
+   here as ::after (the tick) and ::before (the knob). The outline and the knob
+   are the secondary text colour, as Bootstrap's own are too faint to see. */
+:root {
+    --control-on: #0d6efd;
+    --control-mark: #fff;
+    --control-focus: #6ea8fe;
+    --control-press: 120ms;
+    --control-change: 0.2s;
+    --control-draw: 0.3s;
+    --control-ease: cubic-bezier(0.4, 0, 0.2, 1);
+    /* Overshoots a little, then settles. */
+    --control-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.form-check-input {
+    border-color: var(--bs-secondary-color);
+    transition: background-color var(--control-change) var(--control-ease),
+                border-color var(--control-change) var(--control-ease),
+                transform var(--control-press) ease;
+}
+
+.form-check-input:focus {
+    border-color: var(--bs-secondary-color);
+    box-shadow: none;
+}
+
+.form-check-input:hover:not(:disabled) {
+    border-color: var(--control-focus);
+}
+
+.form-check-input:active {
+    filter: none;
+    transform: scale(0.92);
+}
+
+.form-check-input:checked,
+.form-check-input:checked:focus {
+    background-color: var(--control-on);
+    border-color: var(--control-on);
+}
+
+.form-check-input:focus-visible {
+    outline: 2px solid var(--control-focus);
+    outline-offset: 2px;
+}
+
+/* The tick: an L turned 45 degrees, which springs up from nothing. */
+.form-check-input[type="checkbox"]:not([role="switch"]) {
+    position: relative;
+    background-image: none;
+}
+
+.form-check-input[type="checkbox"]:not([role="switch"])::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0.3em;
+    height: 0.56em;
+    border: solid var(--control-mark);
+    border-width: 0 0.14em 0.14em 0;
+    transform: translate(-50%, -60%) rotate(45deg) scale(0);
+    transition: transform var(--control-change) var(--control-spring);
+}
+
+.form-check-input[type="checkbox"]:not([role="switch"]):checked::after {
+    transform: translate(-50%, -60%) rotate(45deg) scale(1);
+}
+
+/* Ticked by a person, the tick is drawn as a pen would. app.js marks the box
+   while that happens, so one that was ticked already isn't drawn again. */
+.form-check-input[type="checkbox"]:not([role="switch"])[data-tick="draw"]:checked::after {
+    transition: none;
+    animation: tick-draw var(--control-draw) var(--control-ease) both;
+}
+
+@keyframes tick-draw {
+    0%   { clip-path: inset(75% 100% 0 0); }
+    40%  { clip-path: inset(75% 0 0 0); }
+    100% { clip-path: inset(0 0 0 0); }
+}
+
+/* The toggle: its knob slides across, and stretches while pressed. */
+.form-switch .form-check-input {
+    position: relative;
+    background-image: none;
+    /* Again, as Bootstrap's own rule for a toggle would win. */
+    transition: background-color var(--control-change) var(--control-ease),
+                border-color var(--control-change) var(--control-ease);
+}
+
+.form-switch .form-check-input::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 2px;
+    width: calc(1em - 6px);
+    height: calc(1em - 6px);
+    border-radius: 1em;
+    background-color: var(--bs-secondary-color);
+    transform: translate(0, -50%);
+    transition: transform var(--control-change) var(--control-spring),
+                width var(--control-press) var(--control-ease),
+                background-color var(--control-change) var(--control-ease);
+}
+
+.form-switch .form-check-input:checked::before {
+    background-color: var(--control-mark);
+    transform: translate(1em, -50%);
+}
+
+.form-switch .form-check-input:active {
+    transform: none;
+}
+
+.form-switch .form-check-input:active::before {
+    width: calc(1.3em - 6px);
+}
+
+.form-switch .form-check-input:checked:active::before {
+    transform: translate(0.7em, -50%);
+}
+
+/* The label's first line is as tall as the box's, whatever its text size. */
+.form-check-label {
+    line-height: 1.5rem;
+    text-wrap: balance;
+}
+
+/* No text leaves one word alone on its last line. */
+.form-text,
+.alert,
+.modal-body {
+    text-wrap: pretty;
+}
+
+/* The browser rounds text and boxes to whole pixels, each by itself. A baseline
+   a whole number of pixels down rounds the same way as the box. The 0.016px is
+   what trimming can take off, which would tip a half pixel the other way. */
+@supports (text-box: trim-both cap alphabetic) {
+    .form-check-label {
+        --baseline: round((1lh + 1cap) / 2, 1px);
+        display: inline-block;
+        vertical-align: top;
+        text-box: trim-both cap alphabetic;
+        padding-block: calc(var(--baseline) - 1cap + 0.016px) calc(1lh - var(--baseline));
+    }
+}
+
+/* A setting with a title and a line under it, and its toggle on the right,
+   centred on both. */
+.toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+}
+
+/* Holds an icon in front of the text. */
+.toggle-row-lead {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.toggle-row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+}
+
+.toggle-row-title {
+    margin: 0;
+}
+
+.toggle-row .form-text {
+    margin: 0;
+    text-wrap: balance;
+}
+
+.toggle-row .form-switch {
+    flex-shrink: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.toggle-row .form-check-input {
+    display: block;
+    float: none;
+    margin: 0;
+}
+
+/* Trimmed to the letters, so the centring is on what's seen. The heights are
+   whole and even, so the toggle's middle lands on a whole pixel too. */
+@supports (text-box: trim-both cap alphabetic) {
+    .toggle-row-text {
+        gap: 1rem;
+    }
+
+    .toggle-row-title,
+    .toggle-row .form-text {
+        text-box: trim-both cap alphabetic;
+        padding-top: calc(round(up, 1cap, 2px) - 1cap + 0.016px);
+    }
+
+    .toggle-row .form-text {
+        line-height: 1.375rem;
+    }
+}
+
+.toggle-row + .toggle-row {
+    margin-top: 0.875rem;
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--bs-border-color);
+}
+
+/* A line that says what the toggle does now. */
+.toggle-row:has(.form-check-input:checked) .when-off,
+.toggle-row:not(:has(.form-check-input:checked)) .when-on {
+    display: none;
+}
+
+.toggle-grid {
+    display: grid;
+    align-items: center;
+    gap: 1.75rem 3rem;
+}
+
+.toggle-grid .toggle-row {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+@media (min-width: 768px) {
+    .toggle-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+/* Forced colours paint every background the same, which would hide the knob. */
+@media (forced-colors: active) {
+    .form-check-input {
+        --bs-secondary-color: ButtonText;
+        --control-on: Highlight;
+        --control-mark: HighlightText;
+        --control-focus: Highlight;
+        --bs-form-check-bg: ButtonFace;
+        forced-color-adjust: none;
+    }
+
+    .form-check-input:disabled {
+        --bs-secondary-color: GrayText;
+        --control-on: GrayText;
+        --control-mark: Canvas;
+        opacity: 1;
+    }
+}
+
+/* Near zero, so animationend still fires. */
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --control-press: 0.01ms;
+        --control-change: 0.01ms;
+        --control-draw: 0.01ms;
+    }
+
+    .form-check-input:active {
+        transform: none;
+    }
+
+    .form-switch .form-check-input:active::before {
+        width: calc(1em - 6px);
+    }
+
+    .form-switch .form-check-input:checked:active::before {
+        transform: translate(1em, -50%);
+    }
+}
+
 /* Holds an icon level with the first line of text that wraps. */
 .icon-line {
     display: flex;
