@@ -369,16 +369,6 @@ function describeContentUpdate(update, label, version) {
     });
 })();
 
-// ── Status Page Visibility label ──
-(function () {
-    var toggle = document.getElementById('statusPagePublic');
-    var label = document.getElementById('statusPageLabel');
-    if (!toggle || !label) return;
-    toggle.addEventListener('change', function () {
-        label.textContent = toggle.checked ? 'Public' : 'Unlisted';
-    });
-})();
-
 // ── Advertised IP save on button click ──
 (function () {
     var input = document.getElementById('advertisedIp');

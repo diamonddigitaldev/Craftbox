@@ -422,6 +422,24 @@ function fuzzyRank(query, items, getText, opts) {
     return scored.map(function (entry) { return entry.item; });
 }
 
+// ── Drawn ticks ──
+// A box a person ticks has its tick drawn (tick-draw in app.css). The mark goes
+// once that's done, so a box ticked by a script, or shown again after being
+// hidden, has its tick there already.
+(function () {
+    function isTickBox(el) {
+        return el instanceof HTMLInputElement && el.type === 'checkbox' && el.getAttribute('role') !== 'switch';
+    }
+    document.addEventListener('change', function (e) {
+        if (!isTickBox(e.target)) return;
+        if (e.target.checked) e.target.dataset.tick = 'draw';
+        else delete e.target.dataset.tick;
+    }, true);
+    document.addEventListener('animationend', function (e) {
+        if (e.animationName === 'tick-draw' && isTickBox(e.target)) delete e.target.dataset.tick;
+    }, true);
+})();
+
 // ── Stray file drops ──
 // A file dropped somewhere the page does not handle is a navigation: the browser
 // leaves for that file's own URL, and a half-filled form goes with it. The four

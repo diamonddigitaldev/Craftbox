@@ -252,6 +252,39 @@ if (signedIn && vanilla && fabric) {
         await assertClean('the Properties page after a restore-point save');
     });
 
+    await run.step('saves the toggles', async () => {
+        await page.goto(`/servers/${vanilla.id}/properties`);
+        await page.click('#properties-form [name="pvp"]');
+        await page.click('#properties-form [name="allow-flight"]');
+        await page.navigation(() => page.click('#properties-form button[type="submit"]'));
+        const props = await readFile(vanilla.id, 'server.properties');
+        assert(/^pvp=false$/m.test(props) && /^allow-flight=true$/m.test(props), 'Properties toggles not saved');
+        assert(/^online-mode=true$/m.test(props), 'the save switched another toggle off');
+
+        await page.goto(`/servers/${vanilla.id}/edit`);
+        const line = () => page.eval(`document.getElementById('statusPagePublic-help').innerText.trim()`);
+        for (const id of ['autoRestart', 'autoStart', 'statusPagePublic']) {
+            const before = (await api('GET', `/servers/${vanilla.id}`)).body.server[id];
+            const said = await line();
+            await page.click(`#${id}`);
+            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: `${id} to save` });
+            const after = (await api('GET', `/servers/${vanilla.id}`)).body.server[id];
+            assert(!!after === !before, `${id} was ${before}, now ${after}`);
+            assert((await line() !== said) === (id === 'statusPagePublic'), `the status page line after ${id}: ${await line()}`);
+            await page.eval(`document.querySelectorAll('.toast').forEach((t) => t.remove())`);
+        }
+
+        // On, then off again, each read back from a fresh load of the page
+        for (const on of [true, false]) {
+            await page.goto(`/servers/${vanilla.id}/backups`);
+            await page.click('#scheduleEnabled');
+            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to save' });
+            await page.goto(`/servers/${vanilla.id}/backups`);
+            assert(await page.eval(`document.getElementById('scheduleEnabled').checked`) === on, `the schedule isn't ${on ? 'on' : 'off'}`);
+        }
+        await assertClean('the toggles');
+    });
+
     await run.step('saves Settings', async () => {
         await page.goto(`/servers/${vanilla.id}/edit`);
         await page.click('a[href="#advancedOptions"]');

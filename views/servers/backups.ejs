@@ -40,17 +40,22 @@
                     <!-- Scheduled Backups -->
                     <div class="card mb-3">
                         <div class="card-body p-4">
-                            <h6 class="mb-3 d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined" style="font-size: 1.25rem;">schedule</span>
-                                <span class="icon-label">Scheduled Backups</span>
-                            </h6>
-                            <div class="form-check form-switch mb-3">
-                                <input class="form-check-input" type="checkbox" id="scheduleEnabled"
-                                    data-server-id="<%= server.id %>" <%=schedule.enabled
-                                    ? 'checked' : '' %>>
-                                <label class="form-check-label" for="scheduleEnabled">Enable scheduled backups</label>
+                            <div class="toggle-row">
+                                <div class="toggle-row-lead">
+                                    <span class="material-icons-outlined">schedule</span>
+                                    <div class="toggle-row-text">
+                                        <h6 class="toggle-row-title"><label for="scheduleEnabled">Scheduled Backups</label></h6>
+                                        <div class="form-text" id="scheduleEnabled-help">Back up this server on a timer.</div>
+                                    </div>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="scheduleEnabled"
+                                        aria-describedby="scheduleEnabled-help"
+                                        data-server-id="<%= server.id %>" <%=schedule.enabled
+                                        ? 'checked' : '' %>>
+                                </div>
                             </div>
-                            <div id="schedule-settings" class="<%= schedule.enabled ? '' : 'd-none' %>">
+                            <div id="schedule-settings" class="pt-4<%= schedule.enabled ? '' : ' d-none' %>">
                                 <div class="row g-3 mb-3">
                                     <div class="col-md-6">
                                         <label for="intervalHours" class="form-label">Backup Interval</label>
@@ -73,15 +78,17 @@
                                         <div class="form-text">Chat warnings before backup starts.</div>
                                     </div>
                                 </div>
-                                <button type="button" class="btn btn-outline-secondary btn-sm" id="save-schedule-btn"
-                                    data-server-id="<%= server.id %>">
-                                    Save Schedule
-                                </button>
-                                <small class="text-body-secondary ms-2" id="next-backup-text">
-                                    <% if (nextBackupAt) { %>Next backup: <span class="format-date"
-                                            data-iso="<%= nextBackupAt %>"></span>
-                                        <% } %>
-                                </small>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" id="save-schedule-btn"
+                                        data-server-id="<%= server.id %>">
+                                        Save Schedule
+                                    </button>
+                                    <small class="text-body-secondary" id="next-backup-text">
+                                        <% if (nextBackupAt) { %>Next backup: <span class="format-date"
+                                                data-iso="<%= nextBackupAt %>"></span>
+                                            <% } %>
+                                    </small>
+                                </div>
                             </div>
                         </div>
                     </div>
