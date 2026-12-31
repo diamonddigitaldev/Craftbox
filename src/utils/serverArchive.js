@@ -1,13 +1,19 @@
 const fs = require('fs');
 const path = require('path');
+const { pipeline } = require('stream/promises');
 const { formatSize } = require('./formatSize');
 const { leadsInside } = require('./pathSafety');
 const { getDirectorySize } = require('./resourceStats');
-const { isWithin, isWorld } = require('./serverCopy');
+const { isWithin, planServerArchive } = require('./serverCopy');
 
 const LINK_MODE = 0o120000;
 // The longest path Linux allows. A link's entry holds only where it leads.
 const MAX_TARGET = 4096;
+// As many links as Linux follows to open one path
+const MAX_LINKS = 40;
+// How a disk that holds no links refuses one. Windows also needs administrator
+// rights for a link to a file.
+const NO_LINKS = ['EPERM', 'EOPNOTSUPP', 'ENOTSUP', 'ENOSYS'];
 
 /** Add what planServerArchive worked out to an archive, beneath `prefix`. */
 function addServerFiles(archive, { entries }, prefix = '') {
@@ -37,8 +43,9 @@ const isLinkEntry = (entry) => !entry.isDirectory && ((entry.attr >>> 16) & 0o17
 
 /**
  * Sort a zip's entries beneath `prefix` into { files, dirs, links, bytes }, each
- * with its `relative` path in the server's folder. A link has its `target` too.
- * Throws if an entry would land outside the folder.
+ * with its `relative` path in the server's folder. A link has its `target` too,
+ * and the place it ends up `inside` the folder, or null if it leads out of it.
+ * Throws if an entry would land outside the folder, or beneath a link or file.
  */
 async function readServerEntries(zip, serverDir, prefix = '') {
     const root = path.resolve(serverDir);
@@ -53,24 +60,63 @@ async function readServerEntries(zip, serverDir, prefix = '') {
         if (entry.isDirectory) {
             found.dirs.push({ relative });
         } else if (isLinkEntry(entry) && entry.size <= MAX_TARGET) {
-            found.links.push({ relative, target: (await zip.entryData(entry.name)).toString('utf8') });
+            // Windows writes \\ between folders, and the archive may be from there
+            const target = (await zip.entryData(entry.name)).toString('utf8').replace(/\\/g, '/');
+            found.links.push({ relative, target, name: entry.name });
         } else {
-            found.files.push({ relative, name: entry.name });
+            found.files.push({ relative, name: entry.name, size: entry.size });
             found.bytes += entry.size;
         }
     }
+
+    const links = new Map(found.links.map(link => [keyOf(link.relative), link.target]));
+    const files = new Set(found.files.map(file => keyOf(file.relative)));
+    const dirs = new Set(found.dirs.map(dir => keyOf(dir.relative)));
+    const hasClash = ({ relative }) => {
+        const key = keyOf(relative);
+        if (links.has(key) && (files.has(key) || dirs.has(key))) return true;
+        for (let above = path.dirname(key); above !== '.'; above = path.dirname(above)) {
+            if (links.has(above) || files.has(above)) return true;
+        }
+        return false;
+    };
+    const clash = [...found.files, ...found.dirs, ...found.links].find(hasClash);
+    if (clash) throw new Error(`Zip entry escapes target directory: ${clash.name || clash.relative}`);
+    for (const link of found.links) link.inside = followInside(links, link);
     return found;
 }
 
-// Where a link in the archive leads, if that is in the server's folder
-function targetInside(root, { relative, target }) {
-    const place = path.resolve(root, path.dirname(relative), target);
-    return !path.isAbsolute(target) && isWithin(root, place) ? place : null;
+// Windows ignores case in names
+const keyOf = (relative) => process.platform === 'win32' ? relative.toLowerCase() : relative;
+
+// Where a link ends up in the server's folder, through any other link in the
+// archive. Null if it leads out on the way, on Linux or Windows.
+function followInside(links, { relative, target }) {
+    const at = path.dirname(relative).split(path.sep).filter(part => part !== '.');
+    let waiting = [target];
+    for (let followed = 0; waiting.length > 0;) {
+        const next = waiting.shift();
+        if (next.includes('/') || /^[a-z]:/i.test(next)) {
+            if (path.posix.isAbsolute(next) || /^[a-z]:/i.test(next)) return null;
+            waiting = [...next.split('/'), ...waiting];
+        } else if (next === '..') {
+            if (at.length === 0) return null;
+            at.pop();
+        } else if (next !== '' && next !== '.') {
+            at.push(next);
+            const leads = links.get(keyOf(at.join(path.sep)));
+            if (leads === undefined) continue;
+            if (++followed > MAX_LINKS) return null;
+            at.pop();
+            waiting.unshift(leads);
+        }
+    }
+    return at.join(path.sep) || '.';
 }
 
 /**
  * Unpack sorted entries into the server's folder. Nothing is written through a
- * link that leads out of it.
+ * link that leads out of it. Returns the names of any links the disk refused.
  */
 async function extractServerEntries(zip, serverDir, { files, dirs, links }) {
     const root = path.resolve(serverDir);
@@ -87,23 +133,26 @@ async function extractServerEntries(zip, serverDir, { files, dirs, links }) {
     for (const { relative } of dirs) await openFolder(path.join(root, relative));
     for (const { relative, name } of files) {
         const place = path.join(root, relative);
-        if (await openFolder(path.dirname(place)) && leadsInside(root, place)) await zip.extract(name, place);
+        if (!await openFolder(path.dirname(place)) || !leadsInside(root, place)) continue;
+        // The logs folder is kept, and a file never goes in place of a folder
+        if (fs.statSync(place, { throwIfNoEntry: false })?.isDirectory()) continue;
+        // Not zip.extract, which picks another place if there's a folder here
+        await pipeline(await zip.stream(name), fs.createWriteStream(place));
     }
-    // Last, so that no file above was written through one. A link can lead to
-    // another, and Windows has to know what is at the end of it.
-    let waiting = links.map(link => ({ target: targetInside(root, link), place: path.join(root, link.relative) }))
-        .filter(({ target }) => target);
-    for (let left = Infinity; waiting.length > 0;) {
-        const ready = waiting.length < left ? waiting.filter(({ target }) => fs.existsSync(target)) : waiting;
-        left = waiting.length;
-        for (const { target, place } of ready) {
-            if (await openFolder(path.dirname(place))) await makeLink(target, place);
-        }
-        waiting = waiting.filter(link => !ready.includes(link));
+    // Last, so that no file above was written through one
+    const refused = [];
+    for (const { relative, inside } of links) {
+        if (inside === null) continue;
+        const [place, target] = [path.join(root, relative), path.join(root, inside)];
+        if (!await openFolder(path.dirname(place)) || !leadsInside(root, target)) continue;
+        if (!await makeLink(target, place)) refused.push(relative.split(path.sep).join('/'));
     }
+    return refused;
 }
 
-async function makeLink(target, place, { absolute = false } = {}) {
+// Make a link at `place`. On a disk that holds no links, one within the server's
+// folder becomes a copy. Returns false if there is nothing at `place` after all.
+async function makeLink(target, place, { isOutside = false } = {}) {
     const stat = await fs.promises.stat(target).catch(() => null);
     const isDir = !!stat?.isDirectory();
     try {
@@ -111,14 +160,23 @@ async function makeLink(target, place, { absolute = false } = {}) {
             // A junction needs no administrator rights
             await fs.promises.symlink(target, place, 'junction');
         } else {
-            const written = absolute ? target : path.relative(path.dirname(place), target) || '.';
+            // From where the folder really is, as that's where .. starts
+            const folder = await fs.promises.realpath(path.dirname(place));
+            const written = isOutside ? target : path.relative(folder, target) || '.';
             await fs.promises.symlink(written, place, isDir ? 'dir' : 'file');
         }
+        return true;
     } catch (err) {
-        if (err.code === 'EEXIST') return; // kept from before
-        if (err.code !== 'EPERM') throw err;
-        // Windows may not allow a link to a file, so it gets the file itself
-        if (stat?.isFile()) await fs.promises.copyFile(target, place);
+        if (err.code === 'EEXIST') return true; // kept from before
+        if (!NO_LINKS.includes(err.code)) throw err;
+    }
+    if (!stat || isOutside) return false;
+    try {
+        await fs.promises.cp(target, place, { recursive: true });
+        return true;
+    } catch {
+        await fs.promises.rm(place, { recursive: true, force: true });
+        return false;
     }
 }
 
@@ -132,13 +190,18 @@ async function makeLink(target, place, { absolute = false } = {}) {
  *
  * Returns the paths to `remove`, the size of them as `freed`, the links to make
  * again as `relink`, and as `kept` and `missing` the names the backup lacks.
+ * `needed` is the space the backup's files take up.
  */
-async function planRestore(serverDir, links) {
+async function planRestore(serverDir, { files, links, bytes }) {
     const root = await fs.promises.realpath(serverDir);
-    const plan = { remove: [], freed: 0, relink: [], kept: [], missing: [] };
-    const keep = [path.join(root, 'logs')];
-    for (const link of links) {
-        if (targetInside(root, link)) continue;
+    const plan = { remove: [], needed: bytes, freed: 0, relink: [], kept: [], missing: [] };
+    const logs = path.join(root, 'logs');
+    const keep = [logs];
+    const outside = links.filter(({ inside }) => inside === null);
+    // The links that a backup made now would follow to a world
+    const followed = outside.length === 0 ? null : await planServerArchive(root).then(
+        ({ entries }) => new Set(entries.filter(entry => entry.type !== 'link').map(entry => entry.name)), () => null);
+    for (const link of outside) {
         const name = link.relative.split(path.sep).join('/');
         const place = path.join(root, link.relative);
         const now = await fs.promises.lstat(place).catch(() => null);
@@ -153,11 +216,19 @@ async function planRestore(serverDir, links) {
             keep.push(path.join(parent, path.basename(place)));
         } else {
             const target = path.resolve(parent, await fs.promises.readlink(place));
-            plan.relink.push({ place, target });
+            plan.relink.push({ name, place, target });
         }
         const before = path.resolve(path.dirname(place), link.target);
         const isSame = now.isSymbolicLink() && await leadsToSame(place, before);
-        if (!isSame || await isWorld(place)) plan.kept.push(name);
+        if (!isSame || !followed || followed.has(name)) plan.kept.push(name);
+    }
+
+    // The logs are written over, not removed
+    for (const { relative, size } of files) {
+        const place = path.join(root, relative);
+        if (!isWithin(logs, place)) continue;
+        if (!leadsInside(root, place)) plan.needed -= size;
+        else plan.freed += fs.statSync(place, { throwIfNoEntry: false })?.size || 0;
     }
 
     const collect = async (folder) => {
@@ -182,12 +253,17 @@ async function leadsToSame(link, target) {
     return real !== null && real === await fs.promises.realpath(target).catch(() => null);
 }
 
-/** Make the links again that planRestore found, once the files are back. */
+/**
+ * Make the links again that planRestore found, once the files are back. Returns
+ * the names of any the disk refused.
+ */
 async function relinkServerFiles({ relink }) {
-    for (const { place, target } of relink) {
+    const refused = [];
+    for (const { name, place, target } of relink) {
         await fs.promises.mkdir(path.dirname(place), { recursive: true });
-        await makeLink(target, place, { absolute: true });
+        if (!await makeLink(target, place, { isOutside: true })) refused.push(name);
     }
+    return refused;
 }
 
 // `"world"`, or `"world" and 2 more`
@@ -204,6 +280,6 @@ function describeGaps({ kept, missing }) {
 }
 
 module.exports = {
-    addServerFiles, assertFits, readServerEntries, targetInside, extractServerEntries,
+    addServerFiles, assertFits, readServerEntries, extractServerEntries,
     planRestore, relinkServerFiles, describeGaps, nameList
 };

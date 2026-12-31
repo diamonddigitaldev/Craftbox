@@ -267,6 +267,7 @@ A world folder can be a link to somewhere else, such as a bigger disk.
 
 - Backups and exports hold the world's files, including its Nether and End folders. Before 1.4.0 they held only the link.
 - Links out of the server's folder are followed only for worlds and the parts of them Minecraft makes, such as `region`. Any other link is stored as a link.
+- A backup or export is refused with `409` if a link to a world, or to one of its main folders, can't be opened. The same goes for a world linked to an empty folder once the server has run, as its disk may not be mounted.
 - A restored world is a real folder in the server's folder. The files at the other end of the link are left alone, so they take up space until you delete them.
 - What a stored link led to isn't in the backup, so a restore keeps what the server has there now. A backup made before 1.4.0 with a linked world therefore keeps the current world.
 - An import leaves out links that lead out of the server's folder, and `warnings` names them.

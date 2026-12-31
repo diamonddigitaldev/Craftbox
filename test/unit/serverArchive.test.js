@@ -17,7 +17,9 @@ fs.mkdirSync(db.SERVERS_DIR);
 fs.mkdirSync(db.BACKUPS_DIR);
 
 const { planServerArchive } = require('../../src/utils/serverCopy');
-const { createBackup, planBackup, checkRestore, restoreBackup } = require('../../src/mc/BackupManager');
+const {
+    createBackup, planBackup, checkRestore, restoreBackup, isBackupInProgress, tryAcquireBackupLock, releaseBackupLock
+} = require('../../src/mc/BackupManager');
 const BackupScheduler = require('../../src/mc/BackupScheduler');
 
 const operations = [];
@@ -106,19 +108,21 @@ const plan = async (dir) => (await planServerArchive(dir, { action: 'backed up' 
 const files = async (dir) => (await plan(dir)).filter(e => e.type === 'file').map(e => e.name).sort();
 const links = async (dir) => (await plan(dir)).filter(e => e.type === 'link').map(e => e.name).sort();
 
-// A backup as 1.3.3 made it, with every link stored as a link
-async function oldBackup(id, dir) {
+// A backup of whatever `fill` puts in the archive
+async function backupOf(id, fill) {
     const backup = { id: crypto.randomUUID(), serverId: id, name: 'Old', filename: `${crypto.randomUUID()}.zip`, createdAt: new Date().toISOString(), type: 'manual' };
     fs.mkdirSync(path.dirname(zipOf(backup)), { recursive: true });
     const archive = new ZipArchive();
     const out = fs.createWriteStream(zipOf(backup));
     archive.pipe(out);
-    archive.directory(dir, false);
+    fill(archive);
     archive.finalize();
     await once(out, 'close');
     await db.backupsDb.set(`backup_${backup.id}`, backup);
     return backup;
 }
+// One as 1.3.3 made it, with every link stored as a link
+const oldBackup = (id, dir) => backupOf(id, archive => archive.directory(dir, false));
 // Give the folders in `free` this many free bytes. Once a test, as a second
 // mock can't be undone.
 function freeSpace(t, free) {
@@ -263,6 +267,109 @@ test('an older backup without links restores as before', async () => {
     assert.equal(fs.existsSync(path.join(dir, 'empty')), true);
 });
 
+test('an older backup that lacks part of the world, or its container, says so', async () => {
+    const { id, dir, disk } = await setup();
+    write(path.join(dir, 'world', 'level.dat'));
+    write(path.join(disk, 'fast', 'r.0.0.mca'));
+    linkDir(path.join(disk, 'fast'), path.join(dir, 'world', 'region'));
+    assert.deepEqual(await restoreBackup(id, (await oldBackup(id, dir)).id),
+        { warning: `This backup doesn't include "world/region", so the current one was kept.` });
+
+    const other = await setup();
+    write(path.join(other.dir, 'bukkit.yml'), 'settings:\n  world-container: worlds\n');
+    write(path.join(other.disk, 'world', 'level.dat'));
+    linkDir(other.disk, path.join(other.dir, 'worlds'));
+    assert.deepEqual(await restoreBackup(other.id, (await oldBackup(other.id, other.dir)).id),
+        { warning: `This backup doesn't include "worlds", so the current one was kept.` });
+});
+
+test('a real world is never replaced by a link that led out of the folder', async () => {
+    const said = (names) => ({ warning: `This backup doesn't include ${names} kept.` });
+    // From Windows, to another drive or to a folder on the same one
+    for (const target of ['D:/worlds/world', 'D:\\worlds\\world', '..\\..\\disk\\world', '\\\\nas\\world', '/mnt/world']) {
+        const { id, dir } = await setup();
+        write(path.join(dir, 'world', 'level.dat'), 'the only copy');
+        const backup = await backupOf(id, archive => archive.symlink('world', target));
+        assert.deepEqual(await restoreBackup(id, backup.id), said('"world", so the current one was'), target);
+        assert.equal(read(dir, 'world', 'level.dat'), 'the only copy', target);
+    }
+    // Through another link in the folder
+    const { id, dir, disk } = await setup();
+    write(path.join(disk, 'level.dat'));
+    linkDir(disk, path.join(dir, 'big'));
+    linkDir(path.join(dir, 'big'), path.join(dir, 'world'));
+    const backup = await backupOf(id, archive => {
+        archive.symlink('big', '/mnt/disk');
+        archive.symlink('world', 'big');
+    });
+    fs.unlinkSync(path.join(dir, 'world'));
+    write(path.join(dir, 'world', 'level.dat'), 'the only copy');
+    await restoreBackup(id, backup.id);
+    assert.equal(read(dir, 'world', 'level.dat'), 'the only copy');
+});
+
+// ── Archives that were not made by Craftbox ──
+
+test('no archive can write or link outside the folder', async () => {
+    const refused = [
+        // Beneath another link, so .. starts somewhere else
+        (archive) => {
+            archive.append('x', { name: 'shallow/a.txt' });
+            archive.symlink('a/b/dir', '../../shallow');
+            archive.symlink('a/b/dir/out', '../../../victim');
+        },
+        // A file where the archive has a folder too
+        (archive) => {
+            archive.symlink('m/m', '/nowhere');
+            archive.append('changed', { name: 'm' });
+        },
+        (archive) => {
+            archive.symlink('m', 'n');
+            archive.append('changed', { name: 'm/a.txt' });
+        }
+    ];
+    for (const fill of refused) {
+        const { id, dir } = await setup();
+        write(path.join(dir, 'keep.txt'));
+        const backup = await backupOf(id, fill);
+        await assert.rejects(restoreBackup(id, backup.id), /^Error: Zip entry escapes target directory/);
+        assert.deepEqual(fs.readdirSync(dir).sort(), ['keep.txt', 'server.properties'], 'nothing was deleted');
+    }
+
+    // Links that only lead out by way of each other
+    const { id, dir } = await setup();
+    const backup = await backupOf(id, archive => {
+        archive.append('x', { name: 'a/b/c/file.txt' });
+        archive.symlink('up', 'a/b/c');
+        archive.symlink('fine', 'up/../c/file.txt');
+        archive.symlink('out', 'up/../../../../x');
+        archive.symlink('loop', 'loop');
+    });
+    const { warning } = await restoreBackup(id, backup.id);
+    assert.equal(warning, `This backup doesn't include "out" and 1 more.`);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['a', 'fine', 'up']);
+    assert.equal(read(dir, 'fine'), 'x');
+});
+
+test('a file is never written into a folder that has its name', async () => {
+    const { id, dir } = await setup();
+    write(path.join(dir, 'logs', 'latest.log'), 'now');
+    const backup = await backupOf(id, archive => archive.append('x', { name: 'logs' }));
+    await restoreBackup(id, backup.id);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'logs')), ['latest.log']);
+});
+
+test('a disk that holds no links gets a copy instead', async (t) => {
+    const { id, dir } = await setup();
+    write(path.join(dir, 'saves', 'main', 'level.dat'), 'level');
+    linkDir(path.join(dir, 'saves', 'main'), path.join(dir, 'world'));
+    const backup = await createBackup(id, 'One');
+    t.mock.method(fs.promises, 'symlink', async () => { throw Object.assign(new Error('no links'), { code: 'EOPNOTSUPP' }); });
+    assert.deepEqual(await restoreBackup(id, backup.id), { warning: null });
+    assert.equal(isLink(dir, 'world'), false);
+    assert.equal(read(dir, 'world', 'level.dat'), 'level');
+});
+
 // ── Which links are followed ──
 
 test('only what belongs to a world is read from outside the folder', async () => {
@@ -335,6 +442,60 @@ test('a world on a disk that is missing stops the backup, but no other dead link
     assert.equal(fs.existsSync(path.join(db.BACKUPS_DIR, id)), false);
 });
 
+test('player data on a disk that is missing stops the backup', async () => {
+    const { id, dir, disk } = await setup();
+    write(path.join(dir, 'world', 'level.dat'));
+    linkDir(path.join(disk, 'gone'), path.join(dir, 'world', 'datapacks', 'one', 'data'));
+    await planBackup(id);
+    linkDir(path.join(disk, 'gone'), path.join(dir, 'world', 'playerdata'));
+    await assert.rejects(planBackup(id), { status: 409, message: /"world\/playerdata" can't be opened/ });
+});
+
+test('a world linked to an empty folder stops the backup once the server has run', async () => {
+    const { id, dir, disk } = await setup();
+    write(path.join(dir, 'bukkit.yml'), 'settings:\n  world-container: worlds\n');
+    fs.mkdirSync(path.join(disk, 'lost+found'));
+    linkDir(disk, path.join(dir, 'worlds'));
+    await planBackup(id);
+    write(path.join(dir, 'logs', 'latest.log'));
+    const refusal = (name) => ({ status: 409, message: `The world can't be backed up because the link "${name}" leads to an empty folder.` });
+    await assert.rejects(planBackup(id), refusal('worlds'));
+
+    fs.unlinkSync(path.join(dir, 'worlds'));
+    write(path.join(dir, 'worlds', 'world', 'level.dat'));
+    linkDir(disk, path.join(dir, 'worlds', 'world_nether'));
+    await planBackup(id);
+    linkDir(disk, path.join(dir, 'worlds', 'world', 'region'));
+    await assert.rejects(planBackup(id), refusal('worlds/world/region'));
+});
+
+test('a folder that can\'t be read stops the backup only if the world is in it', { skip: process.platform === 'win32' || process.getuid() === 0 }, async (t) => {
+    const { id, dir, disk } = await setup();
+    write(path.join(disk, 'world', 'level.dat'));
+    const locked = ['lost+found', 'private', 'world/lost+found'].map(name => path.join(disk, name));
+    for (const folder of locked) fs.mkdirSync(folder, { mode: 0 });
+    // Or they can't be deleted at the end
+    t.after(() => { for (const folder of [path.join(disk, 'world'), ...locked]) fs.chmodSync(folder, 0o755); });
+    linkDir(path.join(disk, 'world'), path.join(dir, 'world'));
+    assert.deepEqual(await files(dir), ['server.properties', 'world/level.dat']);
+
+    write(path.join(dir, 'bukkit.yml'), 'settings:\n  world-container: worlds\n');
+    linkDir(disk, path.join(dir, 'worlds'));
+    await planBackup(id);
+    fs.chmodSync(path.join(disk, 'world'), 0);
+    await assert.rejects(planBackup(id), { status: 409, message: /can't be opened/ });
+});
+
+test('a second link to a world in a linked container does not store it twice', async () => {
+    const { dir, disk } = await setup();
+    write(path.join(dir, 'bukkit.yml'), 'settings:\n  world-container: worlds\n');
+    write(path.join(disk, 'world', 'level.dat'));
+    linkDir(path.join(disk, 'world'), path.join(disk, 'alias'));
+    linkDir(disk, path.join(dir, 'worlds'));
+    assert.deepEqual(await links(dir), ['worlds/alias']);
+    assert.deepEqual(await files(dir), ['bukkit.yml', 'server.properties', 'worlds/world/level.dat']);
+});
+
 // ── Free space ──
 
 test('a backup that does not fit is refused, with the linked world counted', async (t) => {
@@ -360,6 +521,16 @@ test('a restore that does not fit is refused before anything is deleted', async 
     // What a restore deletes makes room for it
     write(path.join(dir, 'added.txt'), 'y'.repeat(4000));
     await checkRestore(id, backup.id);
+});
+
+test('the logs a restore writes over make room for it', async (t) => {
+    const { id, dir } = await setup();
+    write(path.join(dir, 'logs', 'latest.log'), 'x'.repeat(5000));
+    const backup = await createBackup(id, 'One');
+    freeSpace(t, new Map([[db.SERVERS_DIR, 4000]]));
+    await checkRestore(id, backup.id);
+    fs.rmSync(path.join(dir, 'logs'), { recursive: true });
+    await assert.rejects(checkRestore(id, backup.id), { status: 507 });
 });
 
 test('a refusal comes before a running server is stopped', async (t) => {
@@ -415,6 +586,26 @@ test('a scheduled backup holds a linked world, and one that cannot be made stops
     await scheduler._executeBackup(id);
     assert.equal((await finished('backup')).status, 'failed');
     assert.deepEqual(calls, []);
+});
+
+test('no other backup can start while a scheduled one checks and stops the server', async (t) => {
+    const { id } = await setup();
+    const scheduler = new BackupScheduler(serverManager);
+    let status;
+    state = 'running';
+    t.mock.method(serverManager, 'stopServer', async () => {
+        status = (await post(`/servers/${id}/backups`, { stopFirst: true })).status;
+        throw new Error('The server did not stop.');
+    });
+    await assert.rejects(scheduler._executeBackup(id), /did not stop/);
+    assert.equal(status, 409);
+    assert.equal(isBackupInProgress(id), false, 'the lock is free again');
+
+    tryAcquireBackupLock(id);
+    await scheduler._executeBackup(id);
+    releaseBackupLock(id);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(operations, []);
 });
 
 test('an export holds a linked world, and links within the folder survive the import', async () => {

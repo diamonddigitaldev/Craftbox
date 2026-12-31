@@ -2,7 +2,9 @@ const { serversDb } = require('../db');
 const { findServer } = require('../utils/findServer');
 const { log } = require('../utils/log');
 const { logEvent } = require('../utils/eventLogger');
-const { createBackup, planBackup, applyRetention, listBackups, formatSize, isBackupInProgress } = require('./BackupManager');
+const {
+    runBackupJob, planBackup, applyRetention, listBackups, formatSize, tryAcquireBackupLock, releaseBackupLock
+} = require('./BackupManager');
 const { STATES } = require('./stateMachine');
 
 /**
@@ -143,10 +145,6 @@ class BackupScheduler {
                 missedSince = `last: ${lastScheduled.createdAt}`;
             }
 
-            if (isBackupInProgress(server.id)) {
-                log('info', `[${server.name}] Skipping catch-up backup: another backup is already in progress.`);
-                return;
-            }
             if (this.serverManager.getState(server) === STATES.PROVISIONING) {
                 log('info', `[${server.name}] Skipping catch-up backup: server is still provisioning.`);
                 return;
@@ -156,14 +154,21 @@ class BackupScheduler {
             // Stop server if running before creating backup
             const proc = this.serverManager.getProcess(server.id);
             const wasRunning = proc && proc.state === STATES.RUNNING;
-            const canBackUp = !wasRunning || await this._canBackUp(server, 'Catch-up backup');
-            if (wasRunning && canBackUp) {
-                log('info', `[${server.name}] Stopping server for catch-up backup...`);
-                await this.serverManager.stopServer(server.id, { initiatedBy: 'Backup Scheduler' });
-                await proc.waitForState(STATES.STOPPED, 60000);
+            let canBackUp = true;
+            const isFree = await this._withBackupLock(server.id, async (runJob) => {
+                canBackUp = !wasRunning || await this._canBackUp(server, 'Catch-up backup');
+                if (!canBackUp) return;
+                if (wasRunning) {
+                    log('info', `[${server.name}] Stopping server for catch-up backup...`);
+                    await this.serverManager.stopServer(server.id, { initiatedBy: 'Backup Scheduler' });
+                    await proc.waitForState(STATES.STOPPED, 60000);
+                }
+                await this._runScheduledBackup(server, 'Scheduled Backup (Catch-up)', 'Catch-up backup', runJob);
+            });
+            if (!isFree) {
+                log('info', `[${server.name}] Skipping catch-up backup: another backup is already in progress.`);
+                return;
             }
-
-            if (canBackUp) await this._runScheduledBackup(server, 'Scheduled Backup (Catch-up)', 'Catch-up backup');
 
             // The cycle restarts from this backup, so drop the due time it just
             // satisfied. startSchedule runs straight after and would otherwise
@@ -350,6 +355,27 @@ class BackupScheduler {
     }
 
     /**
+     * Hold the backup lock from before a server is checked and stopped until its
+     * backup is made, so another backup can't start in between. Returns false,
+     * without calling `use`, if one is already in progress.
+     * @param {string} serverId
+     * @param {(runJob: Function) => Promise<void>} use - `runJob` makes the backup and releases the lock
+     */
+    async _withBackupLock(serverId, use) {
+        if (!tryAcquireBackupLock(serverId)) return false;
+        let isHeld = true;
+        try {
+            await use((name) => {
+                isHeld = false;
+                return runBackupJob(serverId, name, 'scheduled');
+            });
+        } finally {
+            if (isHeld) releaseBackupLock(serverId);
+        }
+        return true;
+    }
+
+    /**
      * The backup itself, once the server is stopped: BACKING_UP → create →
      * retention → STOPPED, logged either way and never thrown. The outcome is
      * then broadcast as a `backup` operation exactly as a manual one is, so a
@@ -360,15 +386,16 @@ class BackupScheduler {
      * @param {object} server - the server record (name, id, backupSchedule)
      * @param {string} backupName
      * @param {string} label - for the log line: "Scheduled backup" / "Catch-up backup"
+     * @param {Function} runJob - from _withBackupLock
      */
-    async _runScheduledBackup(server, backupName, label) {
+    async _runScheduledBackup(server, backupName, label, runJob) {
         const schedule = server.backupSchedule || {};
         let backup = null;
 
         await this.serverManager.setOperationalState(server.id, STATES.BACKING_UP);
         let failure = null;
         try {
-            backup = await createBackup(server.id, backupName, 'scheduled');
+            backup = await runJob(backupName);
             await applyRetention(server.id, schedule.retentionCount || 0, schedule.retentionDays || 0);
             logEvent(server.id, 'backup_create', `Scheduled backup created (${formatSize(backup.size)})`, { initiatedBy: 'Backup Scheduler' }).catch(() => {});
             log('info', `[${server.name}] ${label} completed.`);
@@ -417,11 +444,6 @@ class BackupScheduler {
         const server = await findServer(serverId);
         if (!server) return;
 
-        if (isBackupInProgress(serverId)) {
-            log('info', `[${server.name}] Skipping scheduled backup: another backup is already in progress.`);
-            return;
-        }
-
         // A provisioning server has no process yet, so it would otherwise fall
         // into the "not running, back up directly" branch below and archive a
         // half-assembled directory. setOperationalState would refuse the
@@ -431,12 +453,18 @@ class BackupScheduler {
             return;
         }
 
+        const isFree = await this._withBackupLock(serverId, runJob => this._stopAndBackUp(server, runJob));
+        if (!isFree) log('info', `[${server.name}] Skipping scheduled backup: another backup is already in progress.`);
+    }
+
+    async _stopAndBackUp(server, runJob) {
+        const serverId = server.id;
         const p = this.serverManager.getProcess(serverId);
 
         if (!p || [STATES.STOPPED, STATES.CRASHED].includes(p.state)) {
             // Server not running — just backup directly
             log('info', `[${server.name}] Scheduled backup: server already stopped, creating backup...`);
-            await this._runScheduledBackup(server, 'Scheduled Backup', 'Scheduled backup');
+            await this._runScheduledBackup(server, 'Scheduled Backup', 'Scheduled backup', runJob);
             return;
         }
 
@@ -454,7 +482,7 @@ class BackupScheduler {
         }
 
         log('info', `[${server.name}] Scheduled backup: creating backup...`);
-        await this._runScheduledBackup(server, 'Scheduled Backup', 'Scheduled backup');
+        await this._runScheduledBackup(server, 'Scheduled Backup', 'Scheduled backup', runJob);
 
         // Only restart if the server was running before the backup
         if (stateBeforeStop === STATES.RUNNING) {

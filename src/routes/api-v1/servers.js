@@ -47,7 +47,7 @@ const {
 const { readConsoleTail } = require('../../utils/consoleLog');
 const { cleanupServerData } = require('../../utils/serverCleanup');
 const { planServerArchive, planServerCopy, runServerCopy } = require('../../utils/serverCopy');
-const { addServerFiles, assertFits, readServerEntries, targetInside, extractServerEntries, nameList } = require('../../utils/serverArchive');
+const { addServerFiles, assertFits, readServerEntries, extractServerEntries, nameList } = require('../../utils/serverArchive');
 const { portClashWarnings, serverIpOf } = require('../../utils/portClash');
 const { installModpack, parseMrpack, resolveLoader, pickLoaderFromArray } = require('../../mc/modpackInstaller');
 const { assertWhitelistedUrl } = require('../../utils/httpDownload');
@@ -1962,7 +1962,7 @@ const importServerHandler = async (req, res) => {
         // What a link out of the server's folder led to isn't in the archive
         const importDir = path.join(SERVERS_DIR, finalId);
         const serverEntries = await readServerEntries(zip, importDir, 'server/');
-        const missing = serverEntries.links.filter(link => !targetInside(importDir, link));
+        const missing = serverEntries.links.filter(link => link.inside === null);
         if (missing.length > 0) {
             warnings.push(`This archive doesn't include ${nameList(missing.map(link => link.relative.split(path.sep).join('/')))}.`);
         }

@@ -201,8 +201,8 @@ async function withRestorePlan(serverId, backupId, use) {
     const zip = new StreamZip.async({ file: zipPath });
     try {
         const entries = await readServerEntries(zip, serverDir);
-        const plan = await planRestore(serverDir, entries.links);
-        assertFits(SERVERS_DIR, entries.bytes, 'to restore this backup', plan.freed);
+        const plan = await planRestore(serverDir, entries);
+        assertFits(SERVERS_DIR, plan.needed, 'to restore this backup', plan.freed);
         return await use({ backup, server, serverDir, zip, entries, plan });
     } finally {
         try { await zip.close(); } catch { /* ignore */ }
@@ -238,10 +238,10 @@ async function restoreBackup(serverId, backupId) {
 
         // craftbox-config.json is metadata, not a server file
         const hasConfig = entries.files.some(file => file.name === 'craftbox-config.json');
-        await extractServerEntries(zip, serverDir, {
+        const refused = await extractServerEntries(zip, serverDir, {
             ...entries, files: entries.files.filter(file => file.name !== 'craftbox-config.json')
         });
-        await relinkServerFiles(plan);
+        plan.missing.push(...refused, ...await relinkServerFiles(plan));
 
         // Restore server DB config from backup if present
         if (hasConfig) {

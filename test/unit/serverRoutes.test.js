@@ -165,12 +165,16 @@ test('auto-start turned off while a backup is restored stays off', async (t) => 
     const StreamZip = require('node-stream-zip');
     const id = await addServer({ autoStart: true });
     const backup = await createBackup(id, 'Before', 'manual');
-    const extract = StreamZip.async.prototype.extract;
-    t.mock.method(StreamZip.async.prototype, 'extract', async function (...args) {
+    const stream = StreamZip.async.prototype.stream;
+    let files = 0;
+    t.mock.method(StreamZip.async.prototype, 'stream', async function (name) {
+        if (name === 'craftbox-config.json') return stream.call(this, name);
+        files++;
         const res = await post(`/api/v1/servers/${id}/autostart`, { enabled: false });
         assert.equal(res.status, 200);
-        return extract.apply(this, args);
+        return stream.call(this, name);
     });
     await restoreBackup(id, backup.id);
+    assert.ok(files > 0);
     assert.equal((await db.serversDb.get(`server_${id}`)).autoStart, false);
 });
