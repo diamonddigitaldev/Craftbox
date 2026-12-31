@@ -270,7 +270,8 @@ if (signedIn && vanilla && fabric) {
             const after = (await api('GET', `/servers/${vanilla.id}`)).body.server[id];
             assert(!!after === !before, `${id} was ${before}, now ${after}`);
             const isPublic = (await api('GET', `/servers/${vanilla.id}`)).body.server.statusPagePublic;
-            assert((isPublic ? /^Anyone/ : /direct link/).test(await line()), `the status page is ${isPublic ? 'public' : 'unlisted'}, but it says: ${await line()}`);
+            assert(await line() === (isPublic ? 'Anyone can see this server on the status page.' : 'Only people with the direct link can see it.'),
+                `the status page is ${isPublic ? 'public' : 'unlisted'}, but it says: ${await line()}`);
             await page.eval(`document.querySelectorAll('.toast').forEach((t) => t.remove())`);
         }
 
