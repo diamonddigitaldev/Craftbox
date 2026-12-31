@@ -2,15 +2,13 @@ const express = require('express');
 const router = express.Router();
 const ensureAuth = require('../middleware/ensureAuth');
 const blockWhileProvisioning = require('../middleware/blockWhileProvisioning');
-const { serversDb } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { listBackups, formatSize } = require('../mc/BackupManager');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function getServerWithState(req) {
     const id = req.params.id;
-    if (!UUID_RE.test(id)) return null;
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     if (!server) return null;
     const serverManager = req.app.get('serverManager');
     if (serverManager) {

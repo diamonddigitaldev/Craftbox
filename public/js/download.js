@@ -16,7 +16,7 @@
 (function () {
     'use strict';
 
-    var pending = {};   // token -> { label, statusEl, frame }
+    var pending = {};   // token -> { label, statusEl, frame, onComplete }
 
     // One frame per in-flight download. Setting .src on a frame that is still
     // streaming aborts that transfer at the browser level, so a download in
@@ -140,25 +140,24 @@
         return 'Preparing ' + label + '...';
     }
 
-    // `release` says whether the transfer is known to be over. Only a terminal
-    // report from the server proves that; a silence timeout proves nothing, so
-    // that frame is retired rather than handed to another download that would
-    // abort it.
-    function settle(token, finish, release) {
+    // Only for a terminal report from the server, which proves the transfer is
+    // over and its frame free for another download.
+    function settle(token, finish) {
         var entry = pending[token];
         if (!entry) return;
         delete pending[token];
         clearTimeout(entry.timer);
         entry.statusEl.close();
-        if (release) releaseFrame(entry.frame);
+        releaseFrame(entry.frame);
         finish(entry);
     }
 
     // The outcome arrives over the server WebSocket. Pages outside a server
-    // context do not have one, and a socket can drop mid-transfer, so stop
-    // waiting after a stretch of silence rather than spinning forever. Any
+    // context do not have one, and a socket can drop mid-transfer, so hide the
+    // status after a stretch of silence rather than spinning forever. Any
     // progress message pushes the deadline back, so a long packing run is
-    // never mistaken for a dead socket.
+    // never mistaken for a dead socket. A long transfer is silent too, so the
+    // outcome still counts if it comes later.
     var SILENCE_TIMEOUT_MS = 60000;
 
     function armTimeout(token) {
@@ -167,7 +166,7 @@
         clearTimeout(entry.timer);
         entry.timer = setTimeout(function () {
             // Quietly: the browser's own download UI has the transfer from here.
-            settle(token, function () {});
+            entry.statusEl.close();
         }, SILENCE_TIMEOUT_MS);
     }
 
@@ -185,7 +184,7 @@
         if (msg.status === 'failed') {
             settle(payload.token, function () {
                 showToast(msg.error || 'Download failed.', 'danger');
-            }, true);
+            });
             return;
         }
 
@@ -197,21 +196,24 @@
         if (msg.status === 'complete') {
             settle(payload.token, function (done) {
                 showToast('Downloaded ' + done.label + ' (' + (payload.sizeFormatted || '') + ').', 'success');
-            }, true);
+                if (done.onComplete) done.onComplete();
+            });
             return;
         }
         if (msg.status === 'cancelled') {
             settle(payload.token, function (done) {
                 showToast('Download of ' + done.label + ' cancelled.', 'warning');
-            }, true);
+            });
         }
     });
 
-    function start(url, label) {
+    // `onComplete` runs once the whole file has been sent, and never for a
+    // download that failed or was cancelled.
+    function start(url, label, onComplete) {
         label = label || 'file';
         var token = newToken();
         var frame = acquireFrame();
-        pending[token] = { label: label, statusEl: openStatus(label), timer: null, frame: frame };
+        pending[token] = { label: label, statusEl: openStatus(label), timer: null, frame: frame, onComplete: onComplete };
         armTimeout(token);
         frame.src = withToken(url, token);
     }

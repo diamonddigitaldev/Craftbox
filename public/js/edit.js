@@ -721,19 +721,22 @@ function describeContentUpdate(update, label, version) {
     var serverId = controls.dataset.serverId;
     var exportBtn = document.getElementById('export-btn');
 
-    function exportUrl(startAfter) {
+    function exportUrl() {
         var backups = document.getElementById('export-backups').checked ? 'true' : 'false';
         var events = document.getElementById('export-events').checked ? 'true' : 'false';
-        var url = '/api/v1/servers/' + serverId + '/export?backups=' + backups + '&events=' + events;
-        if (startAfter) url += '&start=true';
-        return url;
+        return '/api/v1/servers/' + serverId + '/export?backups=' + backups + '&events=' + events;
     }
 
     // CraftboxDownload keeps the request off the top-level document, so a 409
     // or a packing failure lands in a toast instead of replacing this page with
     // a JSON error body, and reports packing progress and the final outcome.
     function startDownload(startAfter) {
-        CraftboxDownload.start(exportUrl(startAfter), 'server export');
+        CraftboxDownload.start(exportUrl(), 'server export', startAfter ? startServer : null);
+    }
+
+    async function startServer() {
+        var res = await apiFetch('/api/v1/servers/' + serverId + '/start', { method: 'POST', body: {} });
+        if (!res.ok) showToast((res.data && (res.data.message || res.data.error)) || 'Failed to start server.', 'danger');
     }
 
     async function stopThenExport() {

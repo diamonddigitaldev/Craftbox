@@ -1,4 +1,4 @@
-const { serversDb } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { STATES } = require('../mc/stateMachine');
 
 // Close the management pages while a server is still being provisioned.
@@ -15,7 +15,7 @@ module.exports = async function blockWhileProvisioning(req, res, next) {
     const id = req.params.id;
     if (!id) return next();
 
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     // Unknown server — let the route render its own 404.
     if (!server) return next();
 

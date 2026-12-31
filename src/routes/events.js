@@ -1,13 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const ensureAuth = require('../middleware/ensureAuth');
-const { serversDb } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { getEvents } = require('../utils/eventLogger');
 
 async function getServerWithState(req) {
     const id = req.params.id;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     if (!server) return null;
     const serverManager = req.app.get('serverManager');
     if (serverManager) {

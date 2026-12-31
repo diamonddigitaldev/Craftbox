@@ -7,7 +7,9 @@ const ensureAuth = require('../middleware/ensureAuth');
 const blockWhileProvisioning = require('../middleware/blockWhileProvisioning');
 const { isEditableFile, survivesEditing, listDirectory, MAX_TEXT_BYTES } = require('../utils/fileBrowser');
 const { formatSize, getDirectorySize } = require('../utils/resourceStats');
-const { serversDb, SERVERS_DIR } = require('../db');
+const { SERVERS_DIR } = require('../db');
+const { findServer } = require('../utils/findServer');
+const { isUuid } = require('../utils/uuid');
 const { parseServerProperties, modeNameOf } = require('../mc/serverProperties');
 const { PROPERTY_META, GROUPS } = require('../mc/propertyMeta');
 const { WORLD_PRESETS, LEGACY_WORLD_TYPES, worldTypesFor, worldTypeFor } = require('../mc/worldTypes');
@@ -40,13 +42,13 @@ router.get('/servers/create', ensureAuth, async (req, res) => {
 router.get('/servers/:id', ensureAuth, async (req, res) => {
     const id = req.params.id;
 
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    if (!isUuid(id)) {
         return res.status(404).render('errors/404', {
             title: '404', navbar: true, user: req.user, message: 'Invalid server ID.'
         });
     }
 
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     if (!server) {
         return res.status(404).render('errors/404', {
             title: '404', navbar: true, user: req.user, message: 'Server not found.'
@@ -77,8 +79,7 @@ router.get('/servers/:id', ensureAuth, async (req, res) => {
 // ── Helper: load server with live state ──
 async function getServerWithState(req) {
     const id = req.params.id;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     if (!server) return null;
     const serverManager = req.app.get('serverManager');
     if (serverManager) {
@@ -222,7 +223,7 @@ router.get('/servers/:id/files/*subpath', ensureAuth, blockWhileProvisioning, (r
 
 // Individual file download (binary — stays here, browser-driven)
 router.get('/servers/:id/download', ensureAuth, blockWhileProvisioning, async (req, res) => {
-    const server = await serversDb.get(`server_${req.params.id}`);
+    const server = await findServer(req.params.id);
     if (!server) return res.status(404).json({ error: 'Not found' });
 
     const serverManager = req.app.get('serverManager');
@@ -270,7 +271,7 @@ router.get('/servers/:id/download', ensureAuth, blockWhileProvisioning, async (r
 
 // Full server directory download as .zip (binary — stays here)
 router.get('/servers/:id/download-zip', ensureAuth, blockWhileProvisioning, async (req, res) => {
-    const server = await serversDb.get(`server_${req.params.id}`);
+    const server = await findServer(req.params.id);
     if (!server) return res.status(404).json({ error: 'Not found' });
 
     const serverManager = req.app.get('serverManager');

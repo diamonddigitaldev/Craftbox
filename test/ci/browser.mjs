@@ -93,6 +93,16 @@ if (signedIn && vanilla && fabric) {
     });
 
     console.log('Flows');
+    await run.step('exports a server from Settings', async () => {
+        await page.goto(`/servers/${fabric.id}/edit`);
+        page.takeProblems();
+        await page.click('#export-btn');
+        const toast = await page.waitFor(`[...document.querySelectorAll('.toast')]
+            .map((t) => t.textContent.trim()).find((t) => /Downloaded|failed|cancelled/.test(t))`, { timeoutMs: 60_000, what: 'the export to finish' });
+        assert(/Downloaded server export/.test(toast), toast);
+        const problems = await pageProblems();
+        assert(problems.length === 0, problems.join('\n'));
+    });
     await run.step('warns beside a port field when another server uses the port', async () => {
         // Other scripts sharing this panel may have servers on these ports
         // too, so each check looks for its own server's name
@@ -185,6 +195,23 @@ if (signedIn && vanilla && fabric) {
             await waitForState(api, created, ['stopped'], { timeoutMs: 120_000, label: 'created' });
             await page.waitFor(`!document.querySelector('[data-action="start"]').disabled`, { what: 'Start to enable after stopping' });
             await assertClean('the console page');
+        });
+        await run.step('stops it, exports it and starts it again', async () => {
+            await withUpstream(['mojang'], async () => {
+                assertStatus(await api('POST', `/servers/${created}/start`), 200, 'start');
+                await waitForState(api, created, ['running'], { timeoutMs: START_TIMEOUT, label: 'created' });
+            });
+            await page.goto(`/servers/${created}/edit`);
+            await page.click('#export-btn');
+            await page.waitFor(`document.getElementById('stopExportModal').classList.contains('show')`, { what: 'the export dialog' });
+            assert(await page.eval(`document.getElementById('exportStartAfter').checked`), 'Start server after export is off');
+            await page.click('#confirm-stop-export-btn');
+            await page.waitFor(`[...document.querySelectorAll('.toast')].some((t) => /Downloaded server export/.test(t.textContent))`,
+                { timeoutMs: 180_000, what: 'the export to finish' });
+            await waitForState(api, created, ['running'], { timeoutMs: START_TIMEOUT, label: 'created' });
+            await assertClean('the Settings page');
+            assertStatus(await api('POST', `/servers/${created}/stop`), 200, 'stop');
+            await waitForState(api, created, ['stopped'], { timeoutMs: 120_000, label: 'created' });
         });
     }
 

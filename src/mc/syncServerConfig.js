@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { serversDb, SERVERS_DIR } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { parseServerProperties, modeNameOf } = require('./serverProperties');
 const { log } = require('../utils/log');
 
@@ -13,7 +14,7 @@ const { log } = require('../utils/log');
  * @returns {Promise<object|null>} Updated server object, or null if not found
  */
 async function syncServerConfig(serverId) {
-    const server = await serversDb.get(`server_${serverId}`);
+    const server = await findServer(serverId);
     if (!server) return null;
 
     const serverDir = path.join(SERVERS_DIR, serverId);

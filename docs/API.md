@@ -255,7 +255,7 @@ The response is `202 {"success": true, "status": "started"}` instead of the endp
 |---|---|---|
 | GET | `/servers/:id/backups` | List backups. Returns `{"backups": [{id, serverId, name, filename, size, sizeFormatted, createdAt, type}]}` |
 | POST | `/servers/:id/backups` | Create a backup. Body: `{name?, stopFirst?, startAfter?}`. Returns `202`; `409` if running without `stopFirst`, or if a backup is already in progress |
-| POST | `/servers/:id/backups/:backupId/restore` | Restore. Body: `{startAfter?}`. Returns `202` |
+| POST | `/servers/:id/backups/:backupId/restore` | Restore. Body: `{startAfter?}`. The server's settings come back with its files, except auto-start, which stays as it is now. Returns `202` |
 | DELETE | `/servers/:id/backups/:backupId` | Delete a backup |
 | POST | `/servers/:id/backup-schedule` | Body: `{enabled, intervalHours (1–168), countdownMinutes (1–30)}`. Returns `{"backupSchedule": {...}, "nextBackupAt": ...}`. A field left out or `null` keeps its value. `400` if `enabled` isn't `true`/`false` or a number isn't a whole number in range, and then nothing is saved |
 | POST | `/servers/:id/backup-retention` | Body: `{retentionCount (0–100), retentionDays (0–365)}` (0 = unlimited). A field left out or `null` keeps its value. `400` if a number isn't a whole number in range, and then nothing is saved |
@@ -268,7 +268,11 @@ Move a server — files, Craftbox settings, and optionally backups and event his
 
 ### Export
 
-`GET /servers/:id/export?backups=true&events=true&start=true` sends the download as `<server-name>.cbx` — the server name with anything outside `A-Z a-z 0-9 _ -` replaced by `_`, so `Test Paper` exports as `Test_Paper.cbx` (every download named after a server does the same) — with `Content-Type: application/x-craftbox-export+zip` and an exact `Content-Length`. The server must be `stopped` or `crashed` (`409` otherwise). Query flags (`true` to enable): `backups` and `events` select the optional payloads; `start` starts the server once the archive has finished streaming (used by the panel's "Start server after export" option) — an abandoned download leaves the server stopped. Requesting `backups` holds the backup lock while the archive is packed; `409` if a backup is already running. `507` if the staging area cannot hold the archive.
+`GET /servers/:id/export?backups=true&events=true` sends the download as `<server-name>.cbx` — the server name with anything outside `A-Z a-z 0-9 _ -` replaced by `_`, so `Test Paper` exports as `Test_Paper.cbx` (every download named after a server does the same) — with `Content-Type: application/x-craftbox-export+zip` and an exact `Content-Length`. The server must be `stopped` or `crashed` (`409` otherwise). Query flags (`true` to enable): `backups` and `events` select the optional payloads.
+
+An export never starts the server. To start it afterwards, call `POST /servers/:id/start` once the download has finished. Before 1.3.3 a `start` flag did this; it is now ignored.
+
+Requesting `backups` holds the backup lock while the archive is packed; `409` if a backup is already running. `507` if the staging area cannot hold the archive.
 
 > **The archive is packed before the response begins.** Nothing is sent until the whole `.cbx` exists, which is what makes the size knowable — a zip's length is not known until its last entry is written, and a browser given no `Content-Length` shows an indefinite "Resuming…" for the entire transfer with no size, percentage or ETA. Expect a pause on a large server before the first byte, proportional to the amount being packed. Packing failures therefore land **before** any header is sent and come back as ordinary JSON errors; only a fault while streaming an already-packed archive drops the connection mid-body. The same applies to `/servers/:id/download-zip`, `/servers/:id/plugins/download-all` and `/status/:id/mods`.
 
@@ -294,7 +298,8 @@ Returns `201 {"success": true, "server": {...}, "warnings": [...]}`; extraction 
 Import behavior:
 
 - The source server UUID is kept when free on the target instance, otherwise a new UUID is generated. Backup and event records always get fresh IDs.
-- All settings are preserved, `advertisedIp` included — the archive is a snapshot of the server as it was, so an address that does not apply on the new host is an edit away rather than something to remember. Only runtime state is reset (`exitCode`, `crashReason`, timestamps); the server stays stopped after import until started.
+- All settings are preserved, `advertisedIp` included — the archive is a snapshot of the server as it was, so an address that does not apply on the new host is an edit away rather than something to remember. Runtime state is reset (`exitCode`, `crashReason`, timestamps), and the server stays stopped after import until started.
+- Auto-start is always off after an import. If the archive had it on, a warning says so. Before 1.3.3 it was kept.
 - The dashboard group comes across by name, and its color travels in the manifest alongside it. A group that already exists on the target instance keeps the color chosen there — an import never restyles servers that were already in it.
 - A port shared with an existing server does not block the import; a warning is returned instead (see [Shared ports](#shared-ports)).
 

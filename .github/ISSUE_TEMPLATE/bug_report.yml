@@ -54,7 +54,7 @@ body:
     attributes:
       label: Craftbox Version
       description: The version shown in the UI or package.json.
-      placeholder: e.g. 1.3.2
+      placeholder: e.g. 1.3.3
 
   - type: input
     id: browser

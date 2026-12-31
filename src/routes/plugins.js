@@ -6,7 +6,8 @@ const { DownloadReporter, sendFileDownload, sendArchiveDownload } = require('../
 const { getDirectorySize } = require('../utils/resourceStats');
 const ensureAuth = require('../middleware/ensureAuth');
 const blockWhileProvisioning = require('../middleware/blockWhileProvisioning');
-const { serversDb, SERVERS_DIR } = require('../db');
+const { SERVERS_DIR } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { log } = require('../utils/log');
 const { getContentType } = require('../utils/contentType');
 const {
@@ -18,8 +19,7 @@ const { isPathInside } = require('../utils/pathSafety');
 
 async function getServerWithState(req) {
     const id = req.params.id;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     if (!server) return null;
     const serverManager = req.app.get('serverManager');
     if (serverManager) {

@@ -1,13 +1,28 @@
 const fs = require('fs');
 const path = require('path');
 
+// Whether `target` is written as `baseDir` or something beneath it. Reads
+// nothing from the disk.
+function isWrittenInside(baseDir, target) {
+    const relative = path.relative(path.resolve(baseDir), path.resolve(target));
+    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+}
+
 // Verify `target` resolves to a location strictly inside `baseDir`, even
-// when intermediate directories are symlinks. `target` may not yet exist
+// when intermediate directories are symlinks. A path that is already outside as
+// written is refused before the disk is asked about it.
+function isPathInside(baseDir, target) {
+    return isWrittenInside(baseDir, target) && leadsInside(baseDir, target);
+}
+
+// Whether `target` really is in `baseDir` once every link in both is followed,
+// however it is written. Only for a path isPathInside has allowed: this asks
+// the disk about it, wherever it is. `target` may not yet exist
 // (e.g. on write) — realpath the deepest existing ancestor and check that.
 // path.resolve alone only normalizes the path string; it does not follow
 // symlinks, so a symlink inside the server dir pointing at /etc/passwd
 // would pass a naive startsWith() containment check.
-function isPathInside(baseDir, target) {
+function leadsInside(baseDir, target) {
     let realBase;
     try {
         realBase = fs.realpathSync(baseDir);
@@ -51,4 +66,4 @@ function isPlainName(name) {
     return typeof name === 'string' && !/^[. ]*$/.test(name) && !/[\\/\0]/.test(name);
 }
 
-module.exports = { isPathInside, isEntryInside, isPlainName };
+module.exports = { isPathInside, leadsInside, isEntryInside, isPlainName };

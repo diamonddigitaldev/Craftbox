@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
-const { serversDb, templatesDb } = require('../../db');
+const { templatesDb } = require('../../db');
+const { findServer } = require('../../utils/findServer');
+const { isUuid } = require('../../utils/uuid');
 const { log } = require('../../utils/log');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // GET /templates — JSON list of all templates
 router.get('/templates', async (req, res) => {
@@ -20,7 +21,7 @@ router.get('/templates', async (req, res) => {
 // GET /templates/:id — JSON single template
 router.get('/templates/:id', async (req, res) => {
     const id = req.params.id;
-    if (!UUID_RE.test(id)) {
+    if (!isUuid(id)) {
         return res.status(400).json({ error: 'Invalid template ID.' });
     }
 
@@ -36,11 +37,11 @@ router.get('/templates/:id', async (req, res) => {
 router.post('/templates', async (req, res) => {
     const { serverId, name, stopFirst: stopFirstRaw, startAfter: startAfterRaw } = req.body || {};
 
-    if (!serverId || !UUID_RE.test(serverId)) {
+    if (!isUuid(serverId)) {
         return res.status(400).json({ error: 'Invalid server ID.' });
     }
 
-    const server = await serversDb.get(`server_${serverId}`);
+    const server = await findServer(serverId);
     if (!server) {
         return res.status(404).json({ error: 'Server not found.' });
     }
@@ -113,7 +114,7 @@ router.post('/templates', async (req, res) => {
 // DELETE /templates/:id — Delete a template
 router.delete('/templates/:id', async (req, res) => {
     const id = req.params.id;
-    if (!UUID_RE.test(id)) {
+    if (!isUuid(id)) {
         return res.status(400).json({ error: 'Invalid template ID.' });
     }
 
