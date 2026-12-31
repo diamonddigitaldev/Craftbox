@@ -374,37 +374,46 @@ const _gate = 'stopped crashed'; %>
                         <div class="card mt-3">
                             <div class="card-body p-4">
                                 <h6 class="mb-3">Server Behavior</h6>
-                                <div class="form-check form-switch mb-2">
-                                    <input class="form-check-input toggle-switch" type="checkbox" id="autoRestart"
-                                        data-server-id="<%= server.id %>"
-                                        data-endpoint="autorestart" data-label="auto-restart" <%=server.autoRestart ? 'checked' : '' %>>
-                                    <label class="form-check-label" for="autoRestart">Auto-restart on crash</label>
+                                <div class="toggle-row">
+                                    <div class="toggle-row-text">
+                                        <label class="toggle-row-title" for="autoRestart">Auto-restart</label>
+                                        <div class="form-text" id="autoRestart-help">Start it again if it crashes.</div>
+                                    </div>
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input toggle-switch" type="checkbox" role="switch" id="autoRestart"
+                                            aria-describedby="autoRestart-help" data-server-id="<%= server.id %>"
+                                            data-endpoint="autorestart" data-label="auto-restart" <%=server.autoRestart ? 'checked' : '' %>>
+                                    </div>
                                 </div>
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input toggle-switch" type="checkbox" id="autoStart"
-                                        data-server-id="<%= server.id %>"
-                                        data-endpoint="autostart" data-label="auto-start" <%=server.autoStart ? 'checked' : '' %>>
-                                    <label class="form-check-label" for="autoStart">Start with Craftbox</label>
+                                <div class="toggle-row">
+                                    <div class="toggle-row-text">
+                                        <label class="toggle-row-title" for="autoStart">Auto-start</label>
+                                        <div class="form-text" id="autoStart-help">Start this server when Craftbox starts.</div>
+                                    </div>
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input toggle-switch" type="checkbox" role="switch" id="autoStart"
+                                            aria-describedby="autoStart-help" data-server-id="<%= server.id %>"
+                                            data-endpoint="autostart" data-label="auto-start" <%=server.autoStart ? 'checked' : '' %>>
+                                    </div>
                                 </div>
-                                <hr class="my-3">
-                                <h6 class="mb-2">Status Page</h6>
-                                <div class="form-check form-switch mb-1">
-                                    <input class="form-check-input toggle-switch" type="checkbox" id="statusPagePublic"
-                                        data-server-id="<%= server.id %>"
-                                        data-endpoint="statuspublic" data-label="public status page" <%=server.statusPagePublic ? 'checked' : '' %>>
-                                    <label class="form-check-label" for="statusPagePublic">
-                                        Status Page Visibility: <strong id="statusPageLabel">
-                                            <%= server.statusPagePublic ? 'Public' : 'Unlisted' %>
-                                        </strong>
-                                    </label>
+                                <h6 class="mt-4 pt-2 mb-3">Status Page</h6>
+                                <div class="toggle-row">
+                                    <div class="toggle-row-text">
+                                        <label class="toggle-row-title" for="statusPagePublic">Public status page</label>
+                                        <div class="form-text" id="statusPagePublic-help">
+                                            <span class="when-on">Anyone can see this server on the <a href="/status"
+                                                target="_blank">status page</a>.</span>
+                                            <span class="when-off">Only people with the <a
+                                                href="/status/<%= server.id %>" target="_blank">direct link</a> can see it.</span>
+                                        </div>
+                                    </div>
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input toggle-switch" type="checkbox" role="switch" id="statusPagePublic"
+                                            aria-describedby="statusPagePublic-help" data-server-id="<%= server.id %>"
+                                            data-endpoint="statuspublic" data-label="public status page" <%=server.statusPagePublic ? 'checked' : '' %>>
+                                    </div>
                                 </div>
-                                <small class="text-body-secondary d-block mb-3">
-                                    <strong>Public</strong>: Server appears on the <a href="/status"
-                                        target="_blank">/status</a> page for anyone to see.<br>
-                                    <strong>Unlisted</strong> (Default): Only accessible via its <a
-                                        href="/status/<%= server.id %>" target="_blank">direct link</a>.
-                                </small>
-                                <div>
+                                <div class="mt-4">
                                     <label for="advertisedIp" class="form-label d-flex align-items-center gap-1">
                                         <span class="icon-label">Advertised IP</span>
                                         <span class="material-icons-outlined text-body-secondary"

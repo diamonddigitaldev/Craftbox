@@ -26,12 +26,12 @@
 
     <div class="d-flex flex-wrap gap-2 align-items-center ms-md-auto">
         <div class="form-check form-switch d-flex align-items-center gap-2 mb-0">
-            <input class="form-check-input" type="checkbox" id="autoRestart"
+            <input class="form-check-input mt-0" type="checkbox" role="switch" id="autoRestart"
                 <%= server.autoRestart ? 'checked' : '' %>>
             <label class="form-check-label small" for="autoRestart">Auto-restart</label>
         </div>
         <div class="form-check form-switch d-flex align-items-center gap-2 mb-0">
-            <input class="form-check-input" type="checkbox" id="autoStart"
+            <input class="form-check-input mt-0" type="checkbox" role="switch" id="autoStart"
                 <%= server.autoStart ? 'checked' : '' %>>
             <label class="form-check-label small" for="autoStart">Auto-start</label>
         </div>

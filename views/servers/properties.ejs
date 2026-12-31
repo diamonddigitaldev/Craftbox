@@ -21,6 +21,8 @@
 
             <% groups.forEach(function(group) { %>
                 <% const groupProps = Object.entries(propertyMeta).filter(function([k, m]) { return m.group === group.id && properties[k] !== undefined; }); %>
+                <% const toggles = groupProps.filter(function([k, m]) { return m.type === 'boolean'; }); %>
+                <% const fields = groupProps.filter(function([k, m]) { return m.type !== 'boolean'; }); %>
                 <% if (groupProps.length > 0) { %>
                 <div class="card mb-3">
                     <div class="card-header d-flex align-items-center gap-2">
@@ -28,21 +30,11 @@
                         <strong class="icon-label"><%= group.label %></strong>
                     </div>
                     <div class="card-body">
+                        <% if (fields.length > 0) { %>
                         <div class="row g-3">
-                            <% groupProps.forEach(function([key, meta]) { %>
+                            <% fields.forEach(function([key, meta]) { %>
                                 <div class="col-md-6 col-lg-4">
-                                    <% if (meta.type === 'boolean') { %>
-                                        <label class="form-label d-block"><%= meta.label %></label>
-                                        <div class="form-check form-switch mb-0">
-                                            <input class="form-check-input prop-toggle" type="checkbox"
-                                                id="prop_<%= key %>" name="<%= key %>" value="true"
-                                                <%= properties[key] === 'true' ? 'checked' : '' %>>
-                                            <label class="form-check-label text-body-secondary small prop-toggle-label" for="prop_<%= key %>"><%= properties[key] === 'true' ? 'Enabled' : 'Disabled' %></label>
-                                        </div>
-                                        <% if (meta.description) { %>
-                                            <div class="form-text"><%= meta.description %></div>
-                                        <% } %>
-                                    <% } else if (meta.type === 'enum') { %>
+                                    <% if (meta.type === 'enum') { %>
                                         <label for="prop_<%= key %>" class="form-label"><%= meta.label %></label>
                                         <select class="form-select form-select-sm" id="prop_<%= key %>" name="<%= key %>">
                                             <%# Matched case-insensitively, as Minecraft reads them (1.12 writes "DEFAULT"). A value the list doesn't know (a modded world type, say) stays selected rather than being saved over %>
@@ -79,6 +71,27 @@
                                 </div>
                             <% }) %>
                         </div>
+                        <% } %>
+                        <% if (toggles.length > 0) { %>
+                        <div class="toggle-grid py-2<%= fields.length > 0 ? ' mt-4' : '' %>">
+                            <% toggles.forEach(function([key, meta]) { %>
+                                <div class="toggle-row">
+                                    <div class="toggle-row-text">
+                                        <label class="toggle-row-title" for="prop_<%= key %>"><%= meta.label %></label>
+                                        <% if (meta.description) { %>
+                                            <div class="form-text" id="prop_<%= key %>-help"><%= meta.description %></div>
+                                        <% } %>
+                                    </div>
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input prop-toggle" type="checkbox" role="switch"
+                                            id="prop_<%= key %>" name="<%= key %>" value="true"
+                                            <% if (meta.description) { %>aria-describedby="prop_<%= key %>-help"<% } %>
+                                            <%= properties[key] === 'true' ? 'checked' : '' %>>
+                                    </div>
+                                </div>
+                            <% }) %>
+                        </div>
+                        <% } %>
                     </div>
                 </div>
                 <% } %>
