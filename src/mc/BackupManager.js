@@ -4,6 +4,7 @@ const { ZipArchive } = require('archiver');
 const StreamZip = require('node-stream-zip');
 const { v4: uuidv4 } = require('uuid');
 const { backupsDb, serversDb, BACKUPS_DIR, SERVERS_DIR } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { log } = require('../utils/log');
 const { formatSize } = require('../utils/formatSize');
 
@@ -102,7 +103,7 @@ async function runBackupJob(serverId, name, type = 'manual') {
 }
 
 async function _doCreateBackup(serverId, name, type) {
-    const server = await serversDb.get(`server_${serverId}`);
+    const server = await findServer(serverId);
     if (!server) throw new Error('Server not found.');
 
     const serverDir = path.join(SERVERS_DIR, serverId);
@@ -164,7 +165,7 @@ async function restoreBackup(serverId, backupId) {
     const backup = await backupsDb.get(`backup_${backupId}`);
     if (!backup || backup.serverId !== serverId) throw new Error('Backup not found.');
 
-    const server = await serversDb.get(`server_${serverId}`);
+    const server = await findServer(serverId);
     if (!server) throw new Error('Server not found.');
 
     const zipPath = resolveBackupPath(serverId, backup.filename);
@@ -200,15 +201,20 @@ async function restoreBackup(serverId, backupId) {
         if (zipEntries['craftbox-config.json']) {
             try {
                 const savedConfig = JSON.parse((await zip.entryData('craftbox-config.json')).toString('utf8'));
-                // Fields that must NOT be overwritten (runtime/identity)
-                const preserve = ['id', 'directory', 'jarFile', 'state', 'exitCode',
+                // Read again, as auto-start may have been changed while the
+                // files were extracted
+                const current = await findServer(serverId);
+                if (!current) throw new Error('Server not found.');
+                // Fields that must NOT be overwritten (runtime/identity, and
+                // whether the server starts by itself)
+                const preserve = ['id', 'directory', 'jarFile', 'state', 'autoStart', 'exitCode',
                     'crashReason', 'crashDetected', 'lastStarted', 'createdAt'];
                 for (const key of Object.keys(savedConfig)) {
                     if (!preserve.includes(key)) {
-                        server[key] = savedConfig[key];
+                        current[key] = savedConfig[key];
                     }
                 }
-                await serversDb.set(`server_${serverId}`, server);
+                await serversDb.set(`server_${serverId}`, current);
                 log('info', `[${server.name}] Server configuration restored from backup.`);
             } catch (err) {
                 log('warn', `[${server.name}] Failed to restore config from backup: ${err.message}`);

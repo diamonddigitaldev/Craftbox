@@ -5,9 +5,10 @@ const path = require('path');
 const readline = require('readline');
 const { STATES, canTransition } = require('./stateMachine');
 const { serversDb } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { log } = require('../utils/log');
 const { getJavaForVersion, getJavaForMajor, getDefaultJava } = require('../utils/javaVersion');
-const { logEvent, pruneEvents } = require('../utils/eventLogger');
+const { logEvent } = require('../utils/eventLogger');
 const { getProvider } = require('./serverTypes');
 const { clearCpuTracking } = require('../utils/resourceStats');
 const { reconcileModFiles } = require('../utils/modEnvironment');
@@ -76,7 +77,7 @@ class ServerProcess extends EventEmitter {
 
         // Persist to database and keep this.config in sync
         try {
-            const server = await serversDb.get(`server_${this.id}`);
+            const server = await findServer(this.id);
             if (server) {
                 server.state = newState;
                 if (newState === STATES.RUNNING) {
@@ -119,7 +120,6 @@ class ServerProcess extends EventEmitter {
             const eventMessage = `Server ${eventTypes[newState]}`;
             // logEvent broadcasts the event itself (see utils/eventLogger).
             logEvent(this.id, eventTypes[newState], eventMessage, extra).catch(() => {});
-            pruneEvents(this.id, 500).catch(() => {});
         }
 
         // Broadcast state change to all WebSocket subscribers
@@ -715,7 +715,7 @@ class ServerProcess extends EventEmitter {
 
             // Update DB
             try {
-                const server = await serversDb.get(`server_${this.id}`);
+                const server = await findServer(this.id);
                 if (server) {
                     server.exitCode = code;
                     server.crashReason = null;
@@ -765,7 +765,7 @@ class ServerProcess extends EventEmitter {
 
             // Update DB with crash info
             try {
-                const server = await serversDb.get(`server_${this.id}`);
+                const server = await findServer(this.id);
                 if (server) {
                     server.exitCode = code;
                     server.crashReason = crashReason;
@@ -794,7 +794,7 @@ class ServerProcess extends EventEmitter {
             await this._setStateRobust(STATES.STOPPED);
 
             try {
-                const server = await serversDb.get(`server_${this.id}`);
+                const server = await findServer(this.id);
                 if (server) {
                     server.exitCode = code;
                     server.crashReason = null;
@@ -836,7 +836,7 @@ class ServerProcess extends EventEmitter {
 
             // Persist the forced state
             try {
-                const server = await serversDb.get(`server_${this.id}`);
+                const server = await findServer(this.id);
                 if (server) {
                     server.state = targetState;
                     if (targetState === STATES.STOPPED) server.lastStopped = new Date().toISOString();

@@ -1,5 +1,6 @@
 const ServerProcess = require('./ServerProcess');
 const { serversDb } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { STATES, canPerformAction, canTransition } = require('./stateMachine');
 const { syncServerConfig } = require('./syncServerConfig');
 const { log } = require('../utils/log');
@@ -9,6 +10,7 @@ const { assertContentIdle } = require('../utils/contentLock');
 class ServerManager {
     constructor() {
         this.processes = new Map(); // serverId -> ServerProcess
+        this._serverIds = { ids: Promise.resolve(new Set()), readAt: -Infinity };
     }
 
     /**
@@ -36,6 +38,23 @@ class ServerManager {
     }
 
     /**
+     * Whether a server exists, for status pages. They are open to anyone, so
+     * the database is read at most once a second however many ask.
+     * @param {string} serverId
+     * @returns {Promise<boolean>}
+     */
+    async knowsServer(serverId) {
+        if (this.processes.has(serverId)) return true;
+        if (performance.now() - this._serverIds.readAt > 1000) {
+            this._serverIds = {
+                ids: serversDb.all().then(rows => new Set(rows.map(row => row.id.replace(/^server_/, '')))),
+                readAt: performance.now()
+            };
+        }
+        return (await this._serverIds.ids).has(serverId);
+    }
+
+    /**
      * Lazily create a ServerProcess shell for subscription purposes.
      * Unlike _ensureProcess, this NEVER rebuilds an existing proc (it is safe
      * to call on every WebSocket subscribe). Used so that WS subscribers can
@@ -48,9 +67,12 @@ class ServerManager {
         // While a server is being set up its files are still arriving: a copy
         // has the original's server.properties for a moment, and syncing from
         // that would give it the original's port.
-        const server = await serversDb.get(`server_${serverId}`);
+        const server = await findServer(serverId);
         const config = server?.state === STATES.PROVISIONING ? server : await syncServerConfig(serverId);
         if (!config) return null;
+        // The server may have been started while its settings loaded
+        proc = this.processes.get(serverId);
+        if (proc) return proc;
         proc = new ServerProcess(config);
         this.processes.set(serverId, proc);
         return proc;
@@ -247,7 +269,7 @@ class ServerManager {
             throw new Error(`Invalid operational state: ${newState}`);
         }
 
-        const server = await serversDb.get(`server_${serverId}`);
+        const server = await findServer(serverId);
         if (!server) throw new Error('Server not found.');
 
         // A restarting server reads as `stopped` for a couple of seconds, which

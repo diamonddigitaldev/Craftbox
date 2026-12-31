@@ -13,6 +13,7 @@ const { initDb, configDb, sessionsDb, statsDb, markAllServersStopped } = require
 const QuickDBStore = require('./sessionStore');
 const { passport } = require('./auth');
 const { securityHeaders, csrfToken, csrfValidate } = require('./security');
+const visitorSession = require('./middleware/visitorSession');
 const forwardedForWarning = require('./middleware/forwardedForWarning');
 const serverStateMeta = require('./utils/serverStateMeta');
 const { initWebSocket } = require('./websocket');
@@ -158,11 +159,9 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         app.use(passport.initialize());
         app.use(passport.session());
 
-        // Make app version available to all views
-        app.use((req, res, next) => {
-            res.locals.version = version;
-            next();
-        });
+        // Make app version available to all views. It is also on every script and
+        // stylesheet address, so a browser fetches them again after an update.
+        app.locals.version = version;
 
         // Make server-state visual metadata (badge color/icon/label) available
         // to every EJS template without each render call passing it explicitly.
@@ -192,6 +191,9 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         // Setup check (global — before auth-protected routes)
         const ensureSetup = require('./middleware/ensureSetup');
         app.use(ensureSetup);
+
+        // Someone not signed in keeps theirs in a cookie, not in the database
+        app.use(visitorSession({ secret: sessionSecret, secure: NODE_ENV === 'production' }));
 
         // CSRF token injection
         app.use(csrfToken);

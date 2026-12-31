@@ -1,4 +1,5 @@
 const { serversDb } = require('../db');
+const { findServer } = require('../utils/findServer');
 const { log } = require('../utils/log');
 const { logEvent } = require('../utils/eventLogger');
 const { createBackup, applyRetention, listBackups, formatSize, isBackupInProgress } = require('./BackupManager');
@@ -91,7 +92,7 @@ class BackupScheduler {
      */
     async _persistNextBackupAt(serverId, nextBackupAt) {
         try {
-            const server = await serversDb.get(`server_${serverId}`);
+            const server = await findServer(serverId);
             if (!server?.backupSchedule) return;
             if (nextBackupAt) {
                 server.backupSchedule.nextBackupAt = nextBackupAt.toISOString();
@@ -194,7 +195,7 @@ class BackupScheduler {
     async startSchedule(serverId) {
         this.stopSchedule(serverId);
 
-        const server = await serversDb.get(`server_${serverId}`);
+        const server = await findServer(serverId);
         if (!server?.backupSchedule?.enabled) return;
 
         const schedule = server.backupSchedule;
@@ -317,7 +318,7 @@ class BackupScheduler {
      */
     async _startCountdown(serverId) {
         try {
-            const server = await serversDb.get(`server_${serverId}`);
+            const server = await findServer(serverId);
             if (!server) return;
 
             const proc = this.serverManager.getProcess(serverId);
@@ -394,7 +395,7 @@ class BackupScheduler {
      * apply retention, and restart if the server was running before.
      */
     async _executeBackup(serverId) {
-        const server = await serversDb.get(`server_${serverId}`);
+        const server = await findServer(serverId);
         if (!server) return;
 
         if (isBackupInProgress(serverId)) {

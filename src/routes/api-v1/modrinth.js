@@ -10,7 +10,8 @@ const modrinth = require('../../services/modrinth');
 const {
     loaderGroupFor, scanInstalled, installedProjectIds, describeRow, installProject, updateContent
 } = require('../../services/modrinthContent');
-const { serversDb, SERVERS_DIR } = require('../../db');
+const { SERVERS_DIR } = require('../../db');
+const { findServer } = require('../../utils/findServer');
 const { getContentType } = require('../../utils/contentType');
 const { logEvent } = require('../../utils/eventLogger');
 const { log } = require('../../utils/log');
@@ -183,7 +184,7 @@ router.get('/modrinth/projects/:idOrSlug/versions', async (req, res) => {
 // Locally-built or modified jars simply won't match — the 409 on install
 // remains the fallback for those.
 router.get('/servers/:id/modrinth-installed', async (req, res) => {
-    const server = await serversDb.get(`server_${req.params.id}`);
+    const server = await findServer(req.params.id);
     if (!server) return res.status(404).json({ error: 'Server not found.' });
 
     if (!getContentType(server.serverType)) {
@@ -217,7 +218,7 @@ function contentLocked(req, server) {
 // an existing server's content folder. Single-jar downloads are quick, so this
 // runs synchronously within the request like a plugin upload.
 router.post('/servers/:id/modrinth-install', async (req, res) => {
-    const server = await serversDb.get(`server_${req.params.id}`);
+    const server = await findServer(req.params.id);
     if (!server) return res.status(404).json({ error: 'Server not found.' });
 
     const contentType = getContentType(server.serverType);
@@ -281,7 +282,7 @@ router.post('/servers/:id/modrinth-install', async (req, res) => {
 // {filenames?}: the listed files only, or every file with an update when
 // omitted. Synchronous, like an install.
 router.post('/servers/:id/modrinth-update', async (req, res) => {
-    const server = await serversDb.get(`server_${req.params.id}`);
+    const server = await findServer(req.params.id);
     if (!server) return res.status(404).json({ error: 'Server not found.' });
 
     const contentType = getContentType(server.serverType);

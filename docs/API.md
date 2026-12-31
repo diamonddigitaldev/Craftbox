@@ -115,7 +115,7 @@ The server object returned by these endpoints contains the full configuration (n
 | GET | `/versions?type=<type>&channel=<stable\|all>` | Minecraft versions for a type, newest first. `channel` defaults to `stable`; `all` additionally includes snapshot/pre-release versions where the type has them. Returns `{"versions": [{"id", "channel", "channelLabel"?, "releaseDate"?}], "latest"}` — `channel` is one of `stable`, `snapshot`, `pre-release`, `rc`, `beta`, `experimental`; `channelLabel` is the upstream-native channel name where it differs from the normalized one (Forge: `recommended`/`latest`); `releaseDate` (ISO) is present where upstream publishes one (vanilla); `latest` is always the newest **stable** version |
 | GET | `/versions/:type/builds/:version` | Builds for a version, newest first, including non-stable channels. Returns `{"builds": [{"build", "channel"}]}` |
 | GET | `/servers/:id/stats` | Live resource stats + history. Returns `{"stats": {state, uptime, uptimeFormatted, cpuPercent, memoryBytes, memoryAllocatedMb, diskBytes, playerCount, players, ...}, "history": [...]}` |
-| GET | `/servers/:id/events?limit=&types=` | Event history, newest first. `limit` max 200 (default 50); `types` is a comma-separated filter. Returns `{"events": [...]}` |
+| GET | `/servers/:id/events?limit=&types=` | Event history, newest first. Each server keeps its newest 500. `limit` max 200 (default 50); `types` is a comma-separated filter. Returns `{"events": [...]}` |
 
 ### Create / duplicate / import / delete
 
@@ -124,7 +124,7 @@ The server object returned by these endpoints contains the full configuration (n
 | POST | `/servers` | Create a server. Body: `{name, serverType, version, port, memory, eula, javaArgs?, gamemode?, difficulty?, levelType?, seed?, group?, customJarUrl?}`. `eula` must be truthy; `customJarUrl` required (http/https) when `serverType` is `custom`. `gamemode` defaults to `survival` and `difficulty` to `normal`; both are always names here and in the server record, but Minecraft before 1.14 reads them only as numbers (a name there quietly plays Survival on Easy), so for those versions Craftbox writes the numbers to `server.properties`. See [World Type](#world-type) for `levelType`. Returns `201 {"success": true, "server": {...}, "warnings": [...]}` (see [Shared ports](#shared-ports)); provisioning continues in the background |
 | POST | `/servers/from-modpack` | Create from a Modrinth modpack — see [Modrinth](#modrinth) |
 | POST | `/servers/from-mrpack` | Create from an uploaded `.mrpack` file — see [Modrinth](#modrinth) |
-| POST | `/servers/:id/duplicate` | Clone a server. Body: `{name, port, includeWorld?, stopFirst?, startAfter?}`. Without `includeWorld: true` the copy leaves the world out: the folder `level-name` names, its `_nether` and `_the_end` folders, and `world`, `world_nether` and `world_the_end`. `409` if running and `stopFirst` is not set. Returns `201 {"success": true, "server": {...}, "warnings": [...]}` (see [Shared ports](#shared-ports)) |
+| POST | `/servers/:id/duplicate` | Clone a server. Body: `{name, port, includeWorld?, stopFirst?, startAfter?}`. Without `includeWorld: true` the copy leaves the world out: the folder `level-name` names, its `_nether` and `_the_end` folders, and `world`, `world_nether` and `world_the_end`. It also leaves out any other world that is a link to somewhere else. With it, linked worlds are copied for real. `409` if running and `stopFirst` is not set, if the server is restarting or busy with another task, or if the world can't be opened or is outside the server's folder. `507` if there isn't enough disk space. Returns `201 {"success": true, "server": {...}, "warnings": [...]}` (see [Shared ports](#shared-ports)) |
 | POST | `/servers/import` | Import a transfer archive — see [Server transfer](#server-transfer) |
 | DELETE | `/servers/:id` | Delete a server and its data. `409` unless `stopped`/`crashed` |
 
@@ -192,7 +192,7 @@ Paths are relative to the server directory and are resolved against it with syml
 | POST | `/servers/:id/files/mkdir` | Create a directory. Body: `{path, name}` — `path` is the parent (omitted = server root). `409` if the name is taken |
 | POST | `/servers/:id/files/mkfile` | Create an empty file. Body: `{path, name}` — `path` is the parent directory (omitted = server root). Any extension; an existing file is never truncated — `409` if the name is taken |
 | POST | `/servers/:id/files/rename` | Rename a file or directory in place. Body: `{path, newName}`. Requires the server `stopped`/`crashed` (`409` otherwise). `409` if the new name is taken, or if the entry is held open by the server; changing only the letter case is allowed |
-| POST | `/servers/:id/files/delete` | Delete a file, or a directory and everything inside it. Body: `{path}`. Requires the server `stopped`/`crashed` (`409` otherwise); `409` if the entry is held open by the server. `400` for the server directory itself |
+| POST | `/servers/:id/files/delete` | Delete a file, or a directory and everything inside it. A link is removed, not followed. Body: `{path}`. Requires the server `stopped`/`crashed` (`409` otherwise); `409` if the entry is held open by the server. `400` for the server directory itself |
 
 > **Text vs binary is decided by content, not by extension.** There is no list of readable extensions to keep up with: a file is text if its first 8 KB decode as UTF-8, contain no NUL byte, and are not mostly control characters. So `.jsonl`, `.json5`, a mod's own invented config extension and a name with no extension at all all open, without anyone having to add them anywhere. Two shortcuts sit either side of that check — always-binary extensions (`.jar .zip .png .dat .nbt .mca .mrpack .exe .db`, and the rest of the usual archive/image/media/compiled set) are refused without a read, so listing a `mods/` folder stays cheap; and when there is nothing to read at all — the path does not exist yet, or the running server holds it locked — a list of known text extensions stands in.
 >
@@ -255,7 +255,7 @@ The response is `202 {"success": true, "status": "started"}` instead of the endp
 |---|---|---|
 | GET | `/servers/:id/backups` | List backups. Returns `{"backups": [{id, serverId, name, filename, size, sizeFormatted, createdAt, type}]}` |
 | POST | `/servers/:id/backups` | Create a backup. Body: `{name?, stopFirst?, startAfter?}`. Returns `202`; `409` if running without `stopFirst`, or if a backup is already in progress |
-| POST | `/servers/:id/backups/:backupId/restore` | Restore. Body: `{startAfter?}`. Returns `202` |
+| POST | `/servers/:id/backups/:backupId/restore` | Restore. Body: `{startAfter?}`. The server's settings come back with its files, except auto-start, which stays as it is now. Returns `202` |
 | DELETE | `/servers/:id/backups/:backupId` | Delete a backup |
 | POST | `/servers/:id/backup-schedule` | Body: `{enabled, intervalHours (1–168), countdownMinutes (1–30)}`. Returns `{"backupSchedule": {...}, "nextBackupAt": ...}`. A field left out or `null` keeps its value. `400` if `enabled` isn't `true`/`false` or a number isn't a whole number in range, and then nothing is saved |
 | POST | `/servers/:id/backup-retention` | Body: `{retentionCount (0–100), retentionDays (0–365)}` (0 = unlimited). A field left out or `null` keeps its value. `400` if a number isn't a whole number in range, and then nothing is saved |
@@ -268,7 +268,11 @@ Move a server — files, Craftbox settings, and optionally backups and event his
 
 ### Export
 
-`GET /servers/:id/export?backups=true&events=true&start=true` sends the download as `<server-name>.cbx` — the server name with anything outside `A-Z a-z 0-9 _ -` replaced by `_`, so `Test Paper` exports as `Test_Paper.cbx` (every download named after a server does the same) — with `Content-Type: application/x-craftbox-export+zip` and an exact `Content-Length`. The server must be `stopped` or `crashed` (`409` otherwise). Query flags (`true` to enable): `backups` and `events` select the optional payloads; `start` starts the server once the archive has finished streaming (used by the panel's "Start server after export" option) — an abandoned download leaves the server stopped. Requesting `backups` holds the backup lock while the archive is packed; `409` if a backup is already running. `507` if the staging area cannot hold the archive.
+`GET /servers/:id/export?backups=true&events=true` sends the download as `<server-name>.cbx` — the server name with anything outside `A-Z a-z 0-9 _ -` replaced by `_`, so `Test Paper` exports as `Test_Paper.cbx` (every download named after a server does the same) — with `Content-Type: application/x-craftbox-export+zip` and an exact `Content-Length`. The server must be `stopped` or `crashed` (`409` otherwise). Query flags (`true` to enable): `backups` and `events` select the optional payloads.
+
+An export never starts the server. To start it afterwards, call `POST /servers/:id/start` once the download has finished. Before 1.3.3 a `start` flag did this; it is now ignored.
+
+Requesting `backups` holds the backup lock while the archive is packed; `409` if a backup is already running. `507` if the staging area cannot hold the archive.
 
 > **The archive is packed before the response begins.** Nothing is sent until the whole `.cbx` exists, which is what makes the size knowable — a zip's length is not known until its last entry is written, and a browser given no `Content-Length` shows an indefinite "Resuming…" for the entire transfer with no size, percentage or ETA. Expect a pause on a large server before the first byte, proportional to the amount being packed. Packing failures therefore land **before** any header is sent and come back as ordinary JSON errors; only a fault while streaming an already-packed archive drops the connection mid-body. The same applies to `/servers/:id/download-zip`, `/servers/:id/plugins/download-all` and `/status/:id/mods`.
 
@@ -294,7 +298,8 @@ Returns `201 {"success": true, "server": {...}, "warnings": [...]}`; extraction 
 Import behavior:
 
 - The source server UUID is kept when free on the target instance, otherwise a new UUID is generated. Backup and event records always get fresh IDs.
-- All settings are preserved, `advertisedIp` included — the archive is a snapshot of the server as it was, so an address that does not apply on the new host is an edit away rather than something to remember. Only runtime state is reset (`exitCode`, `crashReason`, timestamps); the server stays stopped after import until started.
+- All settings are preserved, `advertisedIp` included — the archive is a snapshot of the server as it was, so an address that does not apply on the new host is an edit away rather than something to remember. Runtime state is reset (`exitCode`, `crashReason`, timestamps), and the server stays stopped after import until started.
+- Auto-start is always off after an import. If the archive had it on, a warning says so. Before 1.3.3 it was kept.
 - The dashboard group comes across by name, and its color travels in the manifest alongside it. A group that already exists on the target instance keeps the color chosen there — an import never restyles servers that were already in it.
 - A port shared with an existing server does not block the import; a warning is returned instead (see [Shared ports](#shared-ports)).
 
@@ -483,7 +488,7 @@ The server pings every 30 seconds and drops sockets that miss a pong.
 { "type": "ping" }
 ```
 
-`command` is rejected on public sockets and requires the server to be `running`.
+`command` is rejected on public sockets and requires the server to be `running`. A message can be up to 64 KB; a longer one closes the socket. So does one sent in more than 4 fragments. Public sockets have tighter limits: messages of up to 1 KB, and 200 of them in 30 seconds. One that falls behind on reading is closed too. At most 1,000 can be open at once, and any more are refused with `503`.
 
 ### Server → client messages
 
@@ -507,4 +512,4 @@ The server pings every 30 seconds and drops sockets that miss a pong.
 
 ## Rate limiting
 
-`POST /login` is rate limited: 5 failed sign-ins per 15 minutes per IP, after which every attempt is refused with `429` until the window has passed, the right password included. A successful sign-in isn't counted (before 1.2.3 it was), although it still shows in the `RateLimit-Remaining` header of its own response. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies in front of Craftbox so the client IP is read from `X-Forwarded-For` rather than being the proxy's own. The public mods download, `GET /status/:id/mods`, is limited too: 20 per 15 minutes per IP, and at most two being prepared at once across the panel, since each is packed on disk before it is sent; past either limit it answers `429` (with `Retry-After` when it's the second). There is currently **no rate limiting on `/api/v1`, the rest of `/status`, or the WebSocket** — be a considerate client, and treat API keys like passwords.
+`POST /login` is rate limited: 5 failed sign-ins per 15 minutes per IP, after which every attempt is refused with `429` until the window has passed, the right password included. A successful sign-in isn't counted (before 1.2.3 it was), although it still shows in the `RateLimit-Remaining` header of its own response. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies in front of Craftbox so the client IP is read from `X-Forwarded-For` rather than being the proxy's own. The public mods download, `GET /status/:id/mods`, is limited too: 20 per 15 minutes per IP, and at most two being prepared at once across the panel, since each is packed on disk before it is sent; past either limit it answers `429` (with `Retry-After` when it's the second). There is currently **no rate limiting on `/api/v1`, the rest of `/status`, or the signed-in WebSocket** — be a considerate client, and treat API keys like passwords.

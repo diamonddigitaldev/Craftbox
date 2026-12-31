@@ -152,6 +152,9 @@ async function initDb() {
 
     await relabelNeoForgeVersions();
 
+    // Lazily required, like serverCleanup above.
+    require('./utils/eventLogger').prepareEvents();
+
     // Clear stale resource stats from any previous session
     await statsDb.deleteAll();
 }
