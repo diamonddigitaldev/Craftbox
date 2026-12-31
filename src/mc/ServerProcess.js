@@ -7,7 +7,7 @@ const { STATES, canTransition } = require('./stateMachine');
 const { serversDb } = require('../db');
 const { log } = require('../utils/log');
 const { getJavaForVersion, getJavaForMajor, getDefaultJava } = require('../utils/javaVersion');
-const { logEvent, pruneEvents } = require('../utils/eventLogger');
+const { logEvent } = require('../utils/eventLogger');
 const { getProvider } = require('./serverTypes');
 const { clearCpuTracking } = require('../utils/resourceStats');
 const { reconcileModFiles } = require('../utils/modEnvironment');
@@ -119,7 +119,6 @@ class ServerProcess extends EventEmitter {
             const eventMessage = `Server ${eventTypes[newState]}`;
             // logEvent broadcasts the event itself (see utils/eventLogger).
             logEvent(this.id, eventTypes[newState], eventMessage, extra).catch(() => {});
-            pruneEvents(this.id, 500).catch(() => {});
         }
 
         // Broadcast state change to all WebSocket subscribers
@@ -381,7 +380,7 @@ class ServerProcess extends EventEmitter {
             // Server hasn't finished loading — the "stop" command won't be processed.
             // Kill the process tree directly for a clean shutdown.
             log('info', `[${this.config.name}] Server was still starting, force killing.`);
-            this._appendLine('[Craftbox] Server was still starting — terminating process.');
+            this._appendLine('[Craftbox] The server was still starting, so it was terminated.');
             this._killTree();
             return;
         }

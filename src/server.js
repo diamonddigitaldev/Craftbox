@@ -13,6 +13,7 @@ const { initDb, configDb, sessionsDb, statsDb, markAllServersStopped } = require
 const QuickDBStore = require('./sessionStore');
 const { passport } = require('./auth');
 const { securityHeaders, csrfToken, csrfValidate } = require('./security');
+const visitorSession = require('./middleware/visitorSession');
 const forwardedForWarning = require('./middleware/forwardedForWarning');
 const serverStateMeta = require('./utils/serverStateMeta');
 const { initWebSocket } = require('./websocket');
@@ -20,6 +21,7 @@ const ServerManager = require('./mc/ServerManager');
 const { setEventBroadcaster } = require('./utils/eventLogger');
 const BackupScheduler = require('./mc/BackupScheduler');
 const StatsCollector = require('./utils/StatsCollector');
+const { isFileSave, parseFileSave } = require('./middleware/fileSaveBody');
 const mountRoutes = require('./routes');
 
 const rawPort = process.env.PORT;
@@ -126,7 +128,10 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         app.use(securityHeaders);
 
         // Body parsing
-        app.use(express.json());
+        // Saving from the file editor takes a far bigger body than anything else,
+        // so that route's body is read below, once the request is signed in.
+        const parseJson = express.json();
+        app.use((req, res, next) => (isFileSave(req) ? next() : parseJson(req, res, next)));
         app.use(express.urlencoded({ extended: false }));
 
         // Session (backed by quick.db with 1-hour expiry)
@@ -189,6 +194,9 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         const ensureSetup = require('./middleware/ensureSetup');
         app.use(ensureSetup);
 
+        // Someone not signed in keeps theirs in a cookie, not in the database
+        app.use(visitorSession({ secret: sessionSecret, secure: NODE_ENV === 'production' }));
+
         // CSRF token injection
         app.use(csrfToken);
 
@@ -196,6 +204,9 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         // mark req.apiKeyAuth=true and have CSRF skipped for them.
         const ensureApiAuth = require('./middleware/ensureApiAuth');
         app.use('/api/v1', ensureApiAuth);
+
+        // Before csrfValidate, which also takes the token from the body
+        app.use((req, res, next) => (isFileSave(req) ? parseFileSave(req, res, next) : next()));
 
         // CSRF validation (skips when req.apiKeyAuth is set)
         app.use(csrfValidate);

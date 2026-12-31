@@ -58,18 +58,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Choose the image's tags
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          RELEASES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
+          TAGS=$(node .github/scripts/image-tags.mjs <<< "$RELEASES")
+          echo "$TAGS"
+          {
+            echo "tags<<END"
+            sed 's/^/type=raw,value=/' <<< "$TAGS"
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: willtda/craftbox
           flavor: latest=false
-          tags: |
-            type=semver,pattern={{version}},value=${{ env.TAG }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }},enable=${{ env.PRERELEASE != 'true' }}
-            type=semver,pattern={{major}},value=${{ env.TAG }},enable=${{ env.PRERELEASE != 'true' }}
-            type=raw,value=latest,enable=${{ env.PRERELEASE != 'true' }}
-            type=raw,value=next,enable=${{ env.PRERELEASE == 'true' }}
+          tags: ${{ steps.tags.outputs.tags }}
           # GitHub's licence detection gives AGPL-3.0; package.json declares
           # AGPL-3.0-only
           labels: |

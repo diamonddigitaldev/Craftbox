@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  # Pure logic, run straight from the checkout: no image, no npm install
+  # Pure logic, run straight from the checkout: no image
   unit:
     name: Unit tests
     runs-on: ubuntu-latest
@@ -32,6 +32,9 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Run unit tests
         run: npm test
@@ -153,7 +156,9 @@ jobs:
 
       - name: Craftbox log
         if: failure()
-        run: docker logs craftbox
+        run: |
+          docker logs craftbox
+          docker exec craftbox sh -c 'tail -n 300 /app/data/servers/*/logs/*.log' || true
 
   # The published release, filled with data, replaced by this image on the
   # same volume. ci-extended.yml goes back further.

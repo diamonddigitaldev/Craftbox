@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { isPathInside } = require('../../src/utils/pathSafety');
+const { isPathInside, isEntryInside, isPlainName } = require('../../src/utils/pathSafety');
 const { isZipFile } = require('../../src/utils/uploadSafety');
 
 function tempDir(t) {
@@ -18,6 +18,15 @@ test('isPathInside allows the directory and anything beneath it', (t) => {
     assert.equal(isPathInside(base, base), true);
     assert.equal(isPathInside(base, path.join(base, 'world')), true);
     assert.equal(isPathInside(base, path.join(base, 'world', 'not-yet', 'level.dat')), true, 'a file about to be written');
+});
+
+test('isPlainName takes a single file name', () => {
+    for (const name of ['server.jar', 'fabric-server-launch.jar', '..hidden', 'Mod [1.20] v2.jar', 'Caf\u00e9.jar']) {
+        assert.equal(isPlainName(name), true, name);
+    }
+    for (const name of ['', '.', '..', 'mods/x.jar', 'mods\\x.jar', null, 5, {}]) {
+        assert.equal(isPlainName(name), false, String(name));
+    }
 });
 
 test('isPathInside refuses traversal and look-alike siblings', (t) => {
@@ -43,6 +52,55 @@ test('isPathInside follows symlinks out of the directory', (t) => {
         return t.skip(`cannot create a link here: ${err.code}`);
     }
     assert.equal(isPathInside(server, path.join(server, 'link', 'secret.txt')), false);
+});
+
+// Windows only lets an administrator make some links. Everywhere else a link
+// that can't be made is a failure, so CI can't skip these.
+function link(t, target, at, type) {
+    try {
+        fs.symlinkSync(target, at, type);
+        return true;
+    } catch (err) {
+        if (process.platform !== 'win32') throw err;
+        t.skip(`cannot create a link here: ${err.code}`);
+        return false;
+    }
+}
+
+test('isPathInside allows a link that stays inside', (t) => {
+    const base = tempDir(t);
+    fs.mkdirSync(path.join(base, 'world'));
+    if (!link(t, path.join(base, 'world'), path.join(base, 'link'), 'junction')) return;
+    assert.equal(isPathInside(base, path.join(base, 'link', 'new.txt')), true);
+    assert.equal(isPathInside(path.join(base, 'link'), path.join(base, 'link', 'new.txt')), true, 'the base is a link');
+});
+
+test('isPathInside refuses a path it cannot check', (t) => {
+    const base = tempDir(t);
+    const denied = path.join(base, 'denied.txt');
+    const real = fs.lstatSync;
+    t.mock.method(fs, 'lstatSync', (p, ...rest) => {
+        if (p === denied) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        return real(p, ...rest);
+    });
+    assert.equal(isPathInside(base, denied), false);
+    assert.equal(isPathInside(base, path.join(base, 'new.txt')), true);
+});
+
+test('isEntryInside looks at where the entry is, not where it leads', (t) => {
+    const base = tempDir(t);
+    const server = path.join(base, 'server');
+    const outside = path.join(base, 'outside');
+    fs.mkdirSync(path.join(server, 'world'), { recursive: true });
+    fs.mkdirSync(outside);
+    assert.equal(isEntryInside(server, path.join(server, 'world')), true);
+    assert.equal(isEntryInside(server, server), false, 'the directory itself');
+    assert.equal(isEntryInside(server, path.join(server, 'world', '..')), false);
+    assert.equal(isEntryInside(server, path.join(server, '..')), false);
+    assert.equal(isEntryInside(server, outside), false);
+    if (!link(t, outside, path.join(server, 'link'), 'junction')) return;
+    assert.equal(isEntryInside(server, path.join(server, 'link')), true);
+    assert.equal(isEntryInside(server, path.join(server, 'link', 'secret.txt')), false);
 });
 
 test('isZipFile checks the magic number, not the name', (t) => {

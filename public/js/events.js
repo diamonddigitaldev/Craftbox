@@ -70,7 +70,7 @@
             icon.className = 'text-center';
             var iconSpan = document.createElement('span');
             iconSpan.className = 'material-icons-outlined ' + meta.color;
-            iconSpan.style.fontSize = '1.1rem';
+            iconSpan.style.fontSize = '1.125rem';
             iconSpan.textContent = meta.icon;
             icon.appendChild(iconSpan);
             row.appendChild(icon);
@@ -119,10 +119,10 @@
             wrap.style.fontSize = '0.85rem';
             var i = document.createElement('span');
             i.className = 'material-icons-outlined';
-            i.style.fontSize = '0.9rem';
+            i.style.fontSize = '0.875rem';
             i.textContent = iconName;
             wrap.appendChild(i);
-            wrap.appendChild(document.createTextNode(' ' + text));
+            wrap.appendChild(iconLabel(text));
             return wrap;
         }
 
@@ -184,7 +184,7 @@
         document.getElementById('confirm-clear').addEventListener('click', async function () {
             var btn = this;
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Clearing...';
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Clearing...</span>';
             clearModal.hide();
             showOverlay('Clearing events...', 'Deleting all logged events for this server.');
 

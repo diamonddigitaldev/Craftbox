@@ -36,6 +36,8 @@ function securityHeaders(req, res, next) {
 // CSRF synchronizer token middleware
 function csrfToken(req, res, next) {
     if (!req.session) return next();
+    // An API key needs no token
+    if (req.path.startsWith('/api/') && !req.isAuthenticated()) return next();
     if (!req.session.csrfToken) {
         req.session.csrfToken = crypto.randomBytes(32).toString('hex');
     }
@@ -104,7 +106,7 @@ const loginLimiter = rateLimit({
     handler: (_req, res) => {
         res.status(429).render('errors/429', {
             title: 'Too Many Requests',
-            message: 'Too many login attempts. Please try again later.',
+            message: 'Too many sign-in attempts. Try again later.',
             navbar: false,
             user: null
         });

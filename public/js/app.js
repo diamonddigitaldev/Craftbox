@@ -197,6 +197,14 @@ function awaitOperation(serverId, operation) {
     return promise;
 }
 
+// ── Text that sits beside an icon (see .icon-label in app.css) ──
+function iconLabel(text) {
+    var el = document.createElement('span');
+    el.className = 'icon-label';
+    el.textContent = text;
+    return el;
+}
+
 // ── Show a Bootstrap toast notification (matches flash.ejs style) ──
 // type: 'danger' | 'success' | 'warning' | 'info' (defaults to 'danger')
 function showToast(message, type) {
@@ -226,10 +234,11 @@ function showToast(message, type) {
 
     var iconEl = document.createElement('span');
     iconEl.className = 'material-icons-outlined';
-    iconEl.style.fontSize = '1.2rem';
+    iconEl.style.fontSize = '1.25rem';
     iconEl.textContent = icon;
 
     var msgEl = document.createElement('span');
+    msgEl.className = 'icon-label';
     msgEl.textContent = message;
 
     body.appendChild(iconEl);

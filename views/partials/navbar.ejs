@@ -1,8 +1,8 @@
 <nav class="navbar navbar-expand-lg bg-body-tertiary border-bottom">
     <div class="container-fluid">
         <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="/dashboard">
-            <img src="/img/craftbox.png" alt="Craftbox" style="width: 1.6rem; height: 1.6rem; object-fit: contain;">
-            Craftbox
+            <img src="/img/craftbox.png" alt="Craftbox" style="width: 1.625rem; height: 1.625rem; object-fit: contain;">
+            <span class="icon-label">Craftbox</span>
         </a>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
             <span class="navbar-toggler-icon"></span>
@@ -10,37 +10,37 @@
         <div class="collapse navbar-collapse" id="navbarNav">
             <ul class="navbar-nav me-auto">
                 <li class="nav-item">
-                    <a class="nav-link" href="/dashboard">
-                        <span class="material-icons-outlined align-middle me-1" style="font-size: 1.2rem;">dashboard</span>Dashboard
+                    <a class="nav-link d-flex align-items-center gap-1" href="/dashboard">
+                        <span class="material-icons-outlined" style="font-size: 1.25rem;">dashboard</span><span class="icon-label">Dashboard</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" href="/templates">
-                        <span class="material-icons-outlined align-middle me-1" style="font-size: 1.2rem;">bookmark</span>Templates
+                    <a class="nav-link d-flex align-items-center gap-1" href="/templates">
+                        <span class="material-icons-outlined" style="font-size: 1.25rem;">bookmark</span><span class="icon-label">Templates</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" href="/modpacks">
-                        <span class="material-icons-outlined align-middle me-1" style="font-size: 1.2rem;">widgets</span>Modpacks
+                    <a class="nav-link d-flex align-items-center gap-1" href="/modpacks">
+                        <span class="material-icons-outlined" style="font-size: 1.25rem;">widgets</span><span class="icon-label">Modpacks</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" href="/status" target="_blank">
-                        <span class="material-icons-outlined align-middle me-1" style="font-size: 1.2rem;">monitor_heart</span>Status Page
+                    <a class="nav-link d-flex align-items-center gap-1" href="/status" target="_blank">
+                        <span class="material-icons-outlined" style="font-size: 1.25rem;">monitor_heart</span><span class="icon-label">Status Page</span>
                     </a>
                 </li>
             </ul>
             <% if (user) { %>
             <div class="dropdown mt-2 mt-lg-0">
                 <button class="btn btn-outline-secondary btn-sm dropdown-toggle d-inline-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown">
-                    <span class="material-icons-outlined" style="font-size: 1.2rem;">account_circle</span>
-                    <%= user.username %>
+                    <span class="material-icons-outlined" style="font-size: 1.25rem;">account_circle</span>
+                    <span class="icon-label"><%= user.username %></span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-lg-end">
                     <li>
                         <a class="dropdown-item d-flex align-items-center gap-2" href="/account">
-                            <span class="material-icons-outlined" style="font-size: 1.2rem;">settings</span>
-                            Account Settings
+                            <span class="material-icons-outlined" style="font-size: 1.25rem;">settings</span>
+                            <span class="icon-label">Account Settings</span>
                         </a>
                     </li>
                     <li><hr class="dropdown-divider"></li>
@@ -48,8 +48,8 @@
                         <form method="POST" action="/logout">
                             <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
                             <button type="submit" class="dropdown-item d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined" style="font-size: 1.2rem;">logout</span>
-                                Log Out
+                                <span class="material-icons-outlined" style="font-size: 1.25rem;">logout</span>
+                                <span class="icon-label">Sign Out</span>
                             </button>
                         </form>
                     </li>

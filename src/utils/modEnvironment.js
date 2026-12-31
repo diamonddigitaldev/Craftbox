@@ -3,6 +3,7 @@ const path = require('path');
 const { modMetadataDb } = require('../db');
 const { log } = require('./log');
 const { getContentType } = require('./contentType');
+const { isPlainName } = require('./pathSafety');
 
 const DISABLED_SUFFIX = '.disabled';
 const VALID_ENVS = ['both', 'client', 'server'];
@@ -14,7 +15,8 @@ function isModServerType(serverType) {
 
 async function getModEnvMap(serverId) {
     const map = await modMetadataDb.get(`modmeta_${serverId}`);
-    return map && typeof map === 'object' ? map : {};
+    if (!map || typeof map !== 'object') return {};
+    return Object.fromEntries(Object.entries(map).filter(([name]) => isPlainName(name)));
 }
 
 async function getModEnv(serverId, filename) {

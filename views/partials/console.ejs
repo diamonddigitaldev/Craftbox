@@ -9,6 +9,7 @@
         <span class="console-prompt text-success px-2 font-monospace fw-bold">&gt;</span>
         <input
             type="text"
+            maxlength="1000"
             id="console-input"
             class="form-control bg-transparent text-light border-0 font-monospace"
             placeholder="Type a command..."
@@ -16,7 +17,7 @@
             <% if (typeof server !== 'undefined' && !['running'].includes(server.state)) { %>disabled<% } %>
         >
         <button id="console-send" class="btn btn-sm btn-outline-success me-2 d-flex align-items-center" title="Send" disabled>
-            <span class="material-icons-outlined" style="font-size: 1.1rem;">send</span>
+            <span class="material-icons-outlined" style="font-size: 1.125rem;">send</span>
         </button>
     </div>
 </div>

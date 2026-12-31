@@ -3,7 +3,7 @@
 <div class="text-center mb-2 mt-3">
     <a href="/status" class="text-decoration-none text-body-secondary d-inline-flex align-items-center gap-1 small">
         <span class="material-icons-outlined" style="font-size: 1rem;">arrow_back</span>
-        All Servers
+        <span class="icon-label">All Servers</span>
     </a>
 </div>
 
@@ -31,13 +31,12 @@ const icon = stateIcons[server.state] || 'help';
                         <h4 class="mb-1"><%= server.name %></h4>
                         <small class="text-body-secondary d-flex align-items-center gap-1">
                             <img src="/img/server-types/<%= server.serverType %>.svg" alt="" class="server-type-logo">
-                            <%= server.serverType.charAt(0).toUpperCase() + server.serverType.slice(1) %>
-                            <%= server.version || '' %>
+                            <span class="icon-label"><%= server.serverType.charAt(0).toUpperCase() + server.serverType.slice(1) %> <%= server.version || '' %></span>
                         </small>
                     </div>
                     <span class="badge bg-<%= color %> d-flex align-items-center gap-1 fs-6 status-badge">
                         <span class="material-icons-outlined status-icon" style="font-size: 1rem;"><%= icon %></span>
-                        <span class="status-text"><%= server.state.charAt(0).toUpperCase() + server.state.slice(1) %></span>
+                        <span class="icon-label status-text"><%= server.state.charAt(0).toUpperCase() + server.state.slice(1) %></span>
                     </span>
                 </div>
                 <div class="row g-3 text-center">
@@ -61,14 +60,14 @@ const icon = stateIcons[server.state] || 'help';
         <div class="card mb-3 status-players-card<%= server.players.length === 0 ? ' d-none' : '' %>">
             <div class="card-body p-4">
                 <h6 class="mb-3 d-flex align-items-center gap-2">
-                    <span class="material-icons-outlined" style="font-size: 1.2rem;">people</span>
-                    Players Online (<span class="status-players-heading-count"><%= server.playerCount %></span>)
+                    <span class="material-icons-outlined" style="font-size: 1.25rem;">people</span>
+                    <span class="icon-label">Players Online (<span class="status-players-heading-count"><%= server.playerCount %></span>)</span>
                 </h6>
                 <div class="d-flex flex-wrap gap-2 status-players-list">
                     <% server.players.forEach(function(name) { %>
                     <span class="badge bg-body-secondary text-body d-flex align-items-center gap-1">
-                        <span class="material-icons-outlined" style="font-size: 0.9rem;">person</span>
-                        <%= name %>
+                        <span class="material-icons-outlined" style="font-size: 0.875rem;">person</span>
+                        <span class="icon-label"><%= name %></span>
                     </span>
                     <% }) %>
                 </div>
@@ -82,14 +81,14 @@ const icon = stateIcons[server.state] || 'help';
                 <div class="d-flex align-items-center justify-content-between">
                     <div>
                         <h6 class="mb-1 d-flex align-items-center gap-2">
-                            <span class="material-icons-outlined" style="font-size: 1.2rem;">extension</span>
-                            Mod Pack
+                            <span class="material-icons-outlined" style="font-size: 1.25rem;">extension</span>
+                            <span class="icon-label">Mod Pack</span>
                         </h6>
                         <small class="text-body-secondary"><%= modsCount %> mod<%= modsCount !== 1 ? 's' : '' %> installed</small>
                     </div>
                     <a href="/status/<%= server.id %>/mods" class="btn btn-outline-success btn-sm d-flex align-items-center gap-1">
                         <span class="material-icons-outlined" style="font-size: 1rem;">download</span>
-                        Download Mods
+                        <span class="icon-label">Download Mods</span>
                     </a>
                 </div>
             </div>
@@ -100,8 +99,8 @@ const icon = stateIcons[server.state] || 'help';
         <div class="card mb-3">
             <div class="card-body p-4">
                 <h6 class="mb-3 d-flex align-items-center gap-2">
-                    <span class="material-icons-outlined" style="font-size: 1.2rem;">history</span>
-                    Recent Events
+                    <span class="material-icons-outlined" style="font-size: 1.25rem;">history</span>
+                    <span class="icon-label">Recent Events</span>
                 </h6>
                 <% if (events.length === 0) { %>
                 <p class="text-body-secondary mb-0" id="events-empty">No recent events.</p>
@@ -110,13 +109,13 @@ const icon = stateIcons[server.state] || 'help';
                     <% events.forEach(function(event) { %>
                     <%
                     const eventIcons = { started: 'play_circle', stopped: 'stop_circle', crashed: 'error', restarted: 'restart_alt' };
-                    const eventColors = { started: 'text-success', stopped: 'text-secondary', crashed: 'text-danger', restarted: 'text-info' };
+                    const eventColors = { started: 'text-success', stopped: 'text-body-secondary', crashed: 'text-danger', restarted: 'text-info' };
                     %>
                     <div class="list-group-item bg-transparent border-0 px-0 py-2 d-flex align-items-center gap-2">
-                        <span class="material-icons-outlined <%= eventColors[event.type] || 'text-body-secondary' %>" style="font-size: 1.1rem;">
+                        <span class="material-icons-outlined <%= eventColors[event.type] || 'text-body-secondary' %>" style="font-size: 1.125rem;">
                             <%= eventIcons[event.type] || 'info' %>
                         </span>
-                        <div class="flex-grow-1">
+                        <div class="icon-label flex-grow-1">
                             <span><%= event.message %></span>
                         </div>
                         <small class="text-body-secondary text-nowrap event-time" data-time="<%= event.createdAt %>"></small>

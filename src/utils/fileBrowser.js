@@ -149,6 +149,31 @@ function isEditableFile(filePath) {
 }
 
 /**
+ * Whether a file would come through the editor unchanged: UTF-8 with no NUL
+ * bytes from start to end. isEditableFile only reads the first few KB, which is
+ * enough for a listing, but a stray byte further in would be replaced on save.
+ *
+ * @param {string} filePath - absolute path
+ * @returns {Promise<boolean>} true for a file that doesn't exist yet
+ */
+async function survivesEditing(filePath) {
+    if (!fs.existsSync(filePath)) return true;
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    try {
+        // In pieces, as a save can replace a log of any size
+        for await (const chunk of fs.createReadStream(filePath)) {
+            if (chunk.includes(0)) return false;
+            decoder.decode(chunk, { stream: true });
+        }
+        decoder.decode();
+        return true;
+    } catch (err) {
+        if (err.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return false;
+        throw err;
+    }
+}
+
+/**
  * A byte window can land in the middle of a multi-byte character at either
  * end. Drop the partial pieces rather than emitting U+FFFD into the response.
  *
@@ -331,6 +356,6 @@ function listDirectory(dir) {
 
 module.exports = {
     TEXT_EXTENSIONS, BINARY_EXTENSIONS, MAX_TEXT_BYTES,
-    looksLikeText, isEditableFile, readTextWindow, parseReadWindow,
+    looksLikeText, isEditableFile, survivesEditing, readTextWindow, parseReadWindow,
     listDirectory, safeEntryName, newNameError
 };

@@ -23,26 +23,28 @@ const { getEvents } = require('../../utils/eventLogger');
 const { getProcessMemory, getProcessCpu, getDirectorySize, getUptime, formatSize, formatUptime } = require('../../utils/resourceStats');
 const { clearStatsHistory, getStatsHistory } = require('../../utils/statsHistory');
 const { setServerIcon, resetServerIcon, removeServerIcon, getIconPath, copyDefaultIcon } = require('../../utils/serverIcon');
-const { writeServerProperties, writeEula, parseServerProperties, updateServerProperties } = require('../../mc/serverProperties');
+const { writeServerProperties, writeEula, parseServerProperties, readLevelName, updateServerProperties } = require('../../mc/serverProperties');
 const { PROPERTY_META } = require('../../mc/propertyMeta');
 const { worldTypeFor, worldTypesFor } = require('../../mc/worldTypes');
 const { getContentType } = require('../../utils/contentType');
 const { copyModEnvMap, setModEnvMap, getModEnvMap } = require('../../utils/modEnvironment');
 const { isZipFile, cleanupTempFiles } = require('../../utils/uploadSafety');
 const { createDgupRouter, multerShim } = require('../../middleware/dgup');
+const { sendTooLarge } = require('../../middleware/fileSaveBody');
 const { syncServerConfig } = require('../../mc/syncServerConfig');
 const { STATES } = require('../../mc/stateMachine');
-const { isPathInside } = require('../../utils/pathSafety');
+const { isPathInside, isEntryInside, isPlainName } = require('../../utils/pathSafety');
 const { notifyDashboard, notifyContentChanged } = require('../../utils/liveUpdates');
 const { normalizeGroupName, getGroupColor, getStoredGroupColor, setGroupColor, pruneGroupMetaIfEmpty, GROUP_NAME_ERROR, GROUP_COLOR_REGEX } = require('../../utils/serverGroups');
 const { MC_VERSION_RE, isReleaseVersion } = require('../../utils/mcVersion');
 const { pickLatestBuild, compareBuilds } = require('../../mc/serverTypes/_channels');
 const {
-    isEditableFile, listDirectory, safeEntryName, newNameError,
+    isEditableFile, survivesEditing, listDirectory, safeEntryName, newNameError,
     readTextWindow, parseReadWindow, MAX_TEXT_BYTES
 } = require('../../utils/fileBrowser');
 const { readConsoleTail } = require('../../utils/consoleLog');
 const { cleanupServerData } = require('../../utils/serverCleanup');
+const { planServerCopy, runServerCopy } = require('../../utils/serverCopy');
 const { portClashWarnings, serverIpOf } = require('../../utils/portClash');
 const { installModpack, parseMrpack, resolveLoader, pickLoaderFromArray } = require('../../mc/modpackInstaller');
 const { assertWhitelistedUrl } = require('../../utils/httpDownload');
@@ -595,7 +597,7 @@ router.post('/servers/:id/upgrade-jar', async (req, res) => {
 
     if (type === 'custom') {
         if (!targetUrl) {
-            return res.status(400).json({ error: 'Custom servers upgrade by URL — provide jarUrl.' });
+            return res.status(400).json({ error: 'Custom servers upgrade by URL. Provide jarUrl.' });
         }
         try {
             const parsed = new URL(targetUrl);
@@ -1204,7 +1206,7 @@ router.post('/servers', async (req, res) => {
         }
 
         copyDefaultIcon(id);
-        log('info', `Creating server "${trimmedName}" (${id}) — ${type} ${type === 'custom' ? '' : versionStr}`);
+        log('info', `Creating server "${trimmedName}" (${id}), ${type} ${type === 'custom' ? '' : versionStr}`);
 
         // Record the server in DB up front in PROVISIONING state. The user will be
         // redirected to /servers/:id and can subscribe via WebSocket while the jar
@@ -1911,6 +1913,17 @@ const importServerHandler = async (req, res) => {
             await discard();
             return rejectImport(400, 'Export manifest contains an invalid memory value.');
         }
+        if (source.jarFile && !isPlainName(source.jarFile)) {
+            await discard();
+            return rejectImport(400, 'Export manifest contains an invalid jar file name.');
+        }
+
+        const backupSchedule = source.backupSchedule || {};
+        const backupSettings = readBackupSettings(backupSchedule, Object.keys(BACKUP_SETTINGS));
+        if (backupSettings.error) {
+            await discard();
+            return rejectImport(400, 'Export manifest contains invalid backup settings.');
+        }
 
         // Reject unsafe or unexpected archive entries up front (zip-slip).
         const knownRootFiles = new Set(['craftbox-manifest.json', 'modenv.json', 'backups.json', 'events.json']);
@@ -1945,7 +1958,7 @@ const importServerHandler = async (req, res) => {
             state: STATES.PROVISIONING,
             port: portNum,
             memory: memoryNum,
-            jarFile: typeof source.jarFile === 'string' && source.jarFile ? source.jarFile : 'server.jar',
+            jarFile: source.jarFile || 'server.jar',
             group: groupResult.valid ? groupResult.value : null,
             autoStart: !!source.autoStart,
             // The archive is a snapshot, so the advertised address comes across
@@ -1965,7 +1978,12 @@ const importServerHandler = async (req, res) => {
             lastStopped: null,
             directory: path.join('data', 'servers', finalId)
         };
-        if (importedServer.backupSchedule) delete importedServer.backupSchedule.nextBackupAt;
+        // Says nothing about this copy
+        delete importedServer.provisionFailed;
+        if (source.backupSchedule) {
+            importedServer.backupSchedule = { ...backupSchedule, ...backupSettings.values };
+            delete importedServer.backupSchedule.nextBackupAt;
+        }
 
         await serversDb.set(`server_${finalId}`, importedServer);
 
@@ -1982,7 +2000,7 @@ const importServerHandler = async (req, res) => {
             + `${zipEntries['backups.json'] ? ', with backups' : ''}`
             + `${zipEntries['events.json'] ? ', with events' : ''}`
             + `${finalId === String(source.id).toLowerCase() ? '' : ` (re-keyed from ${source.id})`}`
-            + ` — extracting in background`);
+            + `, extracting in background`);
         notifyDashboard(req);
         res.status(201).json({ success: true, server: publicServer(importedServer), warnings });
 
@@ -2054,7 +2072,7 @@ const importServerHandler = async (req, res) => {
                     }
                 }
 
-                // Event history — re-keyed, capped at the pruneEvents limit
+                // Event history — re-keyed, capped at the event log's own limit
                 if (zipEntries['events.json']) {
                     let eventRecords = [];
                     try { eventRecords = JSON.parse((await zip.entryData('events.json')).toString('utf8')); } catch { /* skip */ }
@@ -2063,7 +2081,9 @@ const importServerHandler = async (req, res) => {
                         for (const record of eventRecords.slice(0, 500)) {
                             if (!record || typeof record !== 'object') continue;
                             const newEventId = uuidv4();
-                            await eventsDb.set(`event_${newEventId}`, { ...record, id: newEventId, serverId: finalId });
+                            try {
+                                await eventsDb.set(`event_${newEventId}`, { ...record, id: newEventId, serverId: finalId });
+                            } catch { continue; }
                             restoredEvents++;
                         }
                         log('info', `Import of "${trimmedName}": restored ${restoredEvents} event record(s)`);
@@ -2134,26 +2154,23 @@ router.post('/servers/:id/duplicate', async (req, res) => {
     if (!server) return;
 
     const serverManager = req.app.get('serverManager');
-    const proc = serverManager?.getProcess(id);
     const stopFirst = req.body.stopFirst === 'true' || req.body.stopFirst === true;
     const startAfter = req.body.startAfter === 'true' || req.body.startAfter === true;
 
-    if (proc && !['stopped', 'crashed'].includes(proc.state)) {
-        if (!stopFirst) {
-            return res.status(409).json({ error: 'Stop the server before duplicating it.' });
-        }
-        try {
-            if (proc.state === 'running' || proc.state === 'starting') {
-                await serverManager.stopServer(id);
-                await proc.waitForState('stopped', 60000);
-            }
-        } catch (err) {
-            log('error', `Failed to stop server before duplicate: ${err.message}`);
-            return res.status(500).json({ error: `Failed to stop server: ${err.message}` });
-        }
-    }
+    const currentState = async () => serverManager.getState(await serversDb.get(`server_${id}`) || server);
+    // Why a server in `state` can't be duplicated now, or null if it can
+    const busyReason = (state) => {
+        // Between its stop and its start a restarting server reads as stopped
+        if (serverManager.isRestarting(id)) return 'Server is restarting. Wait for it to come back up.';
+        if ([STATES.STOPPED, STATES.CRASHED].includes(state)) return null;
+        if (![STATES.STARTING, STATES.RUNNING, STATES.STOPPING].includes(state)) return 'Wait for the server to finish its current task.';
+        return stopFirst ? null : 'Stop the server before duplicating it.';
+    };
+    const busy = busyReason(await currentState());
+    if (busy) return res.status(409).json({ error: busy });
 
-    const { name, port, includeWorld } = req.body;
+    const { name, port } = req.body;
+    const includeWorld = req.body.includeWorld === 'true' || req.body.includeWorld === true;
 
     const trimmedName = String(name || '').trim();
     if (trimmedName.length < 1 || trimmedName.length > 50 || !/^[a-zA-Z0-9 _\-]+$/.test(trimmedName)) {
@@ -2169,6 +2186,52 @@ router.post('/servers/:id/duplicate', async (req, res) => {
     const sourceDir = path.join(SERVERS_DIR, id);
     const newDir = path.join(SERVERS_DIR, newId);
     const initiatedBy = req.user.username;
+
+    // Before the server is stopped, so a copy that can't be made changes nothing
+    try {
+        const { bytes } = await planServerCopy(sourceDir, newDir, { includeWorld });
+        let free = null;
+        try {
+            const stat = fs.statfsSync(SERVERS_DIR);
+            free = stat.bavail * stat.bsize;
+        } catch { /* statfs unsupported: skip the check */ }
+        if (free !== null && bytes > free) {
+            return res.status(507).json({
+                error: `Not enough free space to duplicate this server (${formatSize(bytes)} needed, ${formatSize(free)} free).`
+            });
+        }
+    } catch (err) {
+        log('error', `Failed to duplicate server ${id}: ${err.message}`);
+        return res.status(err.status || 500).json({
+            error: err.status ? err.message : `Failed to duplicate server: ${err.message}`
+        });
+    }
+
+    // Checking the files can take a while, so the server may have started since
+    const state = await currentState();
+    const busyNow = busyReason(state);
+    if (busyNow) return res.status(409).json({ error: busyNow });
+    // Only a server this request stopped is started again
+    let restartSource = async () => {};
+    if (![STATES.STOPPED, STATES.CRASHED].includes(state)) {
+        try {
+            const proc = serverManager.getProcess(id);
+            const stopHere = state !== STATES.STOPPING;
+            if (stopHere) await serverManager.stopServer(id);
+            // One already stopping is still saving its world
+            await proc.waitForState(STATES.STOPPED, 60000);
+            if (serverManager.isRestarting(id)) {
+                return res.status(409).json({ error: busyReason(STATES.STOPPED) });
+            }
+            if (stopHere && startAfter) {
+                restartSource = () => serverManager.startServer(id, { initiatedBy }).catch(err =>
+                    log('error', `Failed to restart source server after duplicate: ${err.message}`));
+            }
+        } catch (err) {
+            log('error', `Failed to stop server before duplicate: ${err.message}`);
+            return res.status(500).json({ error: `Failed to stop server: ${err.message}` });
+        }
+    }
 
     try {
         const newServer = {
@@ -2204,28 +2267,9 @@ router.post('/servers/:id/duplicate', async (req, res) => {
 
         (async () => {
             try {
-                await fs.promises.cp(sourceDir, newDir, { recursive: true });
+                await runServerCopy(await planServerCopy(sourceDir, newDir, { includeWorld }));
 
-                if (includeWorld !== 'true' && includeWorld !== true) {
-                    // The world lives under level-name ("world" unless changed),
-                    // split into three folders by Paper, Purpur and Folia. The
-                    // default names go too, as they did before, in case a world
-                    // was generated under them before level-name changed.
-                    const level = parseServerProperties(newDir)['level-name'] || 'world';
-                    const worldDirs = new Set(['world', 'world_nether', 'world_the_end',
-                        level, `${level}_nether`, `${level}_the_end`]);
-                    for (const dir of worldDirs) {
-                        const worldPath = path.join(newDir, dir);
-                        // level-name is free text: never let "." or "../x"
-                        // point this at the copy itself or outside it
-                        if (path.resolve(worldPath) === path.resolve(newDir) || !isPathInside(newDir, worldPath)) continue;
-                        await fs.promises.rm(worldPath, { recursive: true, force: true });
-                    }
-                }
-
-                const logsDir = path.join(newDir, 'logs');
-                await fs.promises.rm(logsDir, { recursive: true, force: true });
-                await fs.promises.mkdir(logsDir, { recursive: true });
+                await fs.promises.mkdir(path.join(newDir, 'logs'), { recursive: true });
 
                 updateServerProperties(newDir, { 'server-port': String(portNum) });
 
@@ -2244,14 +2288,6 @@ router.post('/servers/:id/duplicate', async (req, res) => {
                 }
                 logEvent(newId, 'action', `Duplicated from "${server.name}"`, { initiatedBy }).catch(() => {});
                 log('info', `Server "${trimmedName}" (${newId}) duplicated from "${server.name}" (${id}).`);
-
-                if (startAfter && stopFirst) {
-                    try {
-                        await serverManager.startServer(id, { initiatedBy });
-                    } catch (err) {
-                        log('error', `Failed to restart source server after duplicate: ${err.message}`);
-                    }
-                }
             } catch (err) {
                 log('error', `Failed to duplicate server ${id} → ${newId}: ${err.message}`);
                 logEvent(newId, 'action', `Duplication failed: ${err.message}`, { initiatedBy }).catch(() => {});
@@ -2264,9 +2300,13 @@ router.post('/servers/:id/duplicate', async (req, res) => {
                     serverManager.broadcastOperation(newId, 'duplicate', 'failed', err.message);
                 }
             }
+
+            // Whether or not the copy worked
+            await restartSource();
         })();
     } catch (err) {
         log('error', `Failed to duplicate server ${id}: ${err.message}`);
+        restartSource();
         if (!res.headersSent) {
             res.status(500).json({ error: `Failed to duplicate server: ${err.message}` });
         }
@@ -2777,7 +2817,7 @@ function requireStoppedForFiles(req, res, server, verb) {
 // Reading server.properties per request is cheap next to the upload itself, and
 // level-name can change under us, so it is resolved fresh rather than cached.
 function heldOpenTargets(server, serverDir) {
-    const level = parseServerProperties(serverDir)['level-name'] || 'world';
+    const level = readLevelName(serverDir);
     const dirs = ['logs', level, `${level}_nether`, `${level}_the_end`];
     const content = getContentType(server.serverType);
     if (content) dirs.push(content.folder);
@@ -2936,13 +2976,12 @@ router.post('/servers/:id/files/delete', async (req, res) => {
 
     if (!req.body.path) return res.status(400).json({ error: 'No path specified.' });
 
-    const resolved = resolveServerPath(req, res, server, req.body.path);
-    if (!resolved) return;
-    const { serverDir, targetPath } = resolved;
-
+    const serverDir = path.resolve(SERVERS_DIR, server.id);
+    const targetPath = path.resolve(serverDir, req.body.path);
     if (targetPath === serverDir) {
         return res.status(400).json({ error: 'The server directory itself cannot be deleted.' });
     }
+    if (!isEntryInside(serverDir, targetPath)) return res.status(403).json({ error: 'Access denied.' });
 
     // lstat, not stat: a symlink should be unlinked, not followed and emptied.
     let stat;
@@ -3227,11 +3266,7 @@ router.get('/servers/:id/export', async (req, res) => {
         const backups = includeBackups ? await listBackups(server.id) : [];
         let events = [];
         if (includeEvents) {
-            const allEvents = await eventsDb.all();
-            events = allEvents
-                .map(row => row.value)
-                .filter(e => e.serverId === server.id)
-                .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+            events = await getEvents(server.id, { limit: Infinity });
         }
         const modEnv = await getModEnvMap(server.id);
 
@@ -3262,7 +3297,7 @@ router.get('/servers/:id/export', async (req, res) => {
             estimatedBytes += backups.reduce((sum, b) => sum + (Number(b.size) || 0), 0);
         }
 
-        log('info', `Exporting server "${server.name}" (${server.id}) — backups: ${includeBackups} (${backups.length}), events: ${includeEvents} (${events.length}), startAfter: ${startAfter}`);
+        log('info', `Exporting server "${server.name}" (${server.id}), backups: ${includeBackups} (${backups.length}), events: ${includeEvents} (${events.length}), startAfter: ${startAfter}`);
 
         // A .cbx transfer archive is a zip container with a Craftbox manifest at
         // its root. The dedicated media type stops browsers from "correcting"
@@ -3300,7 +3335,7 @@ router.get('/servers/:id/export', async (req, res) => {
         // Only a delivered archive counts as an export: an abandoned download
         // leaves the server stopped, exactly as it was before the click.
         if (res.writableFinished) {
-            log('info', `Export of "${server.name}" (${server.id}) completed — ${formatSize(sent)} sent`);
+            log('info', `Export of "${server.name}" (${server.id}) completed, ${formatSize(sent)} sent`);
             startServerAfterExport();
         }
     } catch (err) {
@@ -3337,6 +3372,11 @@ router.post('/servers/:id/edit-file', async (req, res) => {
 
     try {
         const content = req.body.content || '';
+        if (Buffer.byteLength(content, 'utf8') > MAX_TEXT_BYTES) return sendTooLarge(res);
+        if (!await survivesEditing(targetPath)) {
+            return res.status(400).json({ error: 'This file is not text and cannot be edited.' });
+        }
+
         fs.writeFileSync(targetPath, content, 'utf8');
         log('info', `File edited: ${filePath} on server ${server.name} (${id})`);
 

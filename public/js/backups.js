@@ -36,7 +36,7 @@
         iconTd.className = 'text-center';
         var icon = document.createElement('span');
         icon.className = 'material-icons-outlined text-body-secondary align-middle';
-        icon.style.fontSize = '1.2rem';
+        icon.style.fontSize = '1.25rem';
         icon.textContent = scheduled ? 'schedule' : 'backup';
         iconTd.appendChild(icon);
         tr.appendChild(iconTd);
@@ -76,7 +76,7 @@
         download.dataset.download = 'backup archive';
         group.appendChild(download);
 
-        var restore = squareControl('button', 'btn btn-outline-primary restore-btn', 'restore', 'Restore');
+        var restore = squareControl('button', 'btn btn-outline-secondary restore-btn', 'restore', 'Restore');
         restore.dataset.backupId = backup.id;
         restore.dataset.backupName = backup.name;
         group.appendChild(restore);
@@ -245,7 +245,7 @@
             var btn = document.getElementById('confirm-backup-btn');
             if (btn) {
                 btn.disabled = true;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Creating...';
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Creating...</span>';
             }
             createBackupModal.hide();
             var stopFirst = needsStopNow();
@@ -308,7 +308,7 @@
             var confirmRestoreBtn = document.getElementById('confirm-restore-btn');
             if (confirmRestoreBtn) {
                 confirmRestoreBtn.disabled = true;
-                confirmRestoreBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Restoring...';
+                confirmRestoreBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Restoring...</span>';
             }
             restoreModal.hide();
             awaiting = 'restore';
@@ -355,7 +355,7 @@
             var btn = deleteForm.querySelector('button[type="submit"]');
             if (btn) {
                 btn.disabled = true;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Deleting...';
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Deleting...</span>';
             }
             deleteModal.hide();
             showOverlay('Deleting backup...', 'Please wait while the backup is removed.');
@@ -417,7 +417,7 @@
             var countdownMinutes = parseInt(document.getElementById('countdownMinutes').value, 10);
 
             saveScheduleBtn.disabled = true;
-            saveScheduleBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Saving...';
+            saveScheduleBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
 
             var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-schedule', {
                 method: 'POST',
@@ -451,7 +451,7 @@
             var retentionDays = parseInt(document.getElementById('retentionDays').value, 10);
 
             saveRetentionBtn.disabled = true;
-            saveRetentionBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Saving...';
+            saveRetentionBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
 
             var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-retention', {
                 method: 'POST',

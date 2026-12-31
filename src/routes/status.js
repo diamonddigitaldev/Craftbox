@@ -122,7 +122,7 @@ router.get('/status/:id', async (req, res) => {
         }
 
         res.render('status/server', {
-            title: sanitized.name + ' — Status',
+            title: sanitized.name + ' · Status',
             description: `View live status updates for ${sanitized.name}.`,
             navbar: false,
             user: null,

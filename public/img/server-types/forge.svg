@@ -35,7 +35,7 @@
   <!-- Anvil body -->
   <path
      d="M14 36h36v6a4 4 0 01-4 4H18a4 4 0 01-4-4v-6z"
-     fill="#455A64"
+     fill="#78909C"
      id="path2" />
   <rect
      x="20"
@@ -43,7 +43,7 @@
      width="24"
      height="6"
      rx="1"
-     fill="#607D8B"
+     fill="#90A4AE"
      id="rect4" />
   <rect
      x="24"
@@ -51,12 +51,12 @@
      width="16"
      height="6"
      rx="1"
-     fill="#78909C"
+     fill="#B0BEC5"
      id="rect6" />
   <!-- Anvil horn -->
   <path
      d="M40 28h10a4 4 0 010 8H40"
-     fill="#546E7A"
+     fill="#839AA5"
      id="path8" />
   <!-- Hammer -->
   <rect
@@ -65,7 +65,7 @@
      width="6"
      height="20"
      rx="2"
-     fill="#8d6e63"
+     fill="#A1887F"
      id="rect10"
      transform="rotate(-66.162461)" />
   <rect
@@ -74,7 +74,7 @@
      width="20"
      height="8"
      rx="3"
-     fill="#37474f"
+     fill="#6F8793"
      id="rect12"
      transform="rotate(-66.162461)" />
   <!-- Sparks -->
@@ -106,6 +106,6 @@
      width="44"
      height="6"
      rx="3"
-     fill="#37474F"
+     fill="#6F8793"
      id="rect20" />
 </svg>

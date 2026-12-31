@@ -13,7 +13,7 @@
         <% } else { %>
         <div class="alert alert-info d-flex align-items-center gap-2 mb-3">
             <span class="material-icons-outlined">info</span>
-            Changes take effect on next server restart.
+            <span class="icon-label">Changes take effect on next server restart.</span>
         </div>
 
         <form id="properties-form" data-server-id="<%= server.id %>" novalidate>
@@ -24,8 +24,8 @@
                 <% if (groupProps.length > 0) { %>
                 <div class="card mb-3">
                     <div class="card-header d-flex align-items-center gap-2">
-                        <span class="material-icons-outlined" style="font-size: 1.2rem;"><%= group.icon %></span>
-                        <strong><%= group.label %></strong>
+                        <span class="material-icons-outlined" style="font-size: 1.25rem;"><%= group.icon %></span>
+                        <strong class="icon-label"><%= group.label %></strong>
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
@@ -48,7 +48,7 @@
                                             <%# Matched case-insensitively, as Minecraft reads them (1.12 writes "DEFAULT"). A value the list doesn't know (a modded world type, say) stays selected rather than being saved over %>
                                             <% const _current = String(properties[key]).toLowerCase(); %>
                                             <% if (!meta.options.some(function(opt) { return opt.value.toLowerCase() === _current; })) { %>
-                                                <option value="<%= properties[key] %>" selected><%= properties[key] %> (current)</option>
+                                                <option value="<%= properties[key] %>" selected><%= properties[key] %> (Current)</option>
                                             <% } %>
                                             <% meta.options.forEach(function(opt) { %>
                                                 <option value="<%= opt.value %>" <%= opt.value.toLowerCase() === _current ? 'selected' : '' %>><%= opt.label %></option>
@@ -91,8 +91,8 @@
             <% if (unknownProps.length > 0) { %>
             <div class="card mb-3">
                 <div class="card-header d-flex align-items-center gap-2">
-                    <span class="material-icons-outlined" style="font-size: 1.2rem;">help_outline</span>
-                    <strong>Other</strong>
+                    <span class="material-icons-outlined" style="font-size: 1.25rem;">help_outline</span>
+                    <strong class="icon-label">Other</strong>
                 </div>
                 <div class="card-body">
                     <div class="row g-3">
@@ -119,8 +119,8 @@
             </div>
 
             <button type="submit" class="btn btn-success w-100 d-flex align-items-center justify-content-center gap-2 mb-4">
-                <span class="material-icons-outlined" style="font-size: 1.2rem;">save</span>
-                Save Properties
+                <span class="material-icons-outlined" style="font-size: 1.25rem;">save</span>
+                <span class="icon-label">Save Properties</span>
             </button>
         </form>
         <% } %>
@@ -134,7 +134,7 @@
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title d-flex align-items-center gap-2">
                     <span class="material-icons-outlined text-info">restart_alt</span>
-                    Restart Required
+                    <span class="icon-label">Restart Required</span>
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>

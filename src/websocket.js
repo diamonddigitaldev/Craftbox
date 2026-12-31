@@ -9,6 +9,19 @@ const ALLOWED_ORIGINS = new Set(String(process.env.ALLOWED_ORIGINS || '')
     .map(o => o.trim().replace(/\/+$/, '').toLowerCase())
     .filter(Boolean));
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Far more than any message a page sends
+const MAX_MESSAGE_BYTES = 64 * 1024;
+// Pages send each message in one piece. This leaves room for a proxy to split it.
+const MAX_FRAGMENTS = 4;
+const MAX_BUFFERED_CHUNKS = 256;
+
+// Status pages are open to anyone, and send one message for each server shown
+const MAX_PUBLIC_CONNECTIONS = 1000;
+const MAX_PUBLIC_MESSAGES = 200; // between heartbeats
+const MAX_PUBLIC_MESSAGE_BYTES = 1024;
+const MAX_PUBLIC_UNREAD_BYTES = 64 * 1024;
+
 function firstHeaderValue(value) {
     return String(value || '').split(',')[0].trim().toLowerCase();
 }
@@ -46,12 +59,20 @@ function originAllowed(request) {
  * @param {ServerManager} serverManager
  */
 function initWebSocket(httpServer, sessionMiddleware, serverManager) {
-    const wss = new WebSocket.Server({ noServer: true });
+    const wss = new WebSocket.Server({
+        noServer: true,
+        maxPayload: MAX_MESSAGE_BYTES,
+        maxFragments: MAX_FRAGMENTS,
+        maxBufferedChunks: MAX_BUFFERED_CHUNKS
+    });
+    let publicConnections = 0;
 
     // Authenticate WebSocket connections via session cookie.
     // Public connections (path /ws/status) are allowed without auth but
     // receive only safe, non-sensitive data.
     httpServer.on('upgrade', (request, socket, head) => {
+        socket.on('error', () => socket.destroy());
+
         // Only the path matters here. Parsing it against the client's Host
         // header threw on a malformed one, and a throw in this listener takes
         // the whole process down, so parse against a fixed base and drop
@@ -66,6 +87,11 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
 
         // Public WebSocket for status pages — no auth required
         if (pathname === '/ws/status') {
+            if (publicConnections >= MAX_PUBLIC_CONNECTIONS) {
+                socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+                socket.destroy();
+                return;
+            }
             wss.handleUpgrade(request, socket, head, (ws) => {
                 ws.isPublic = true;
                 wss.emit('connection', ws, request);
@@ -90,28 +116,33 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
             end: () => {}
         };
 
-        sessionMiddleware(request, res, async () => {
-            const userId = request.session?.passport?.user;
-            // The session is read here directly rather than through Passport,
-            // so check its user still exists and it predates no password change.
-            let user = null;
-            try {
-                user = userId ? await findUserById(userId) : null;
-            } catch (err) {
-                log('error', `WebSocket session check failed: ${err.message}`);
-            }
-            if (!user || !sessionStillValid(request.session, user)) {
-                log('warn', 'WebSocket connection rejected: not authenticated.');
-                socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-                socket.destroy();
-                return;
-            }
+        try {
+            sessionMiddleware(request, res, async () => {
+                const userId = request.session?.passport?.user;
+                // The session is read here directly rather than through Passport,
+                // so check its user still exists and it predates no password change.
+                let user = null;
+                try {
+                    user = userId ? await findUserById(userId) : null;
+                } catch (err) {
+                    log('error', `WebSocket session check failed: ${err.message}`);
+                }
+                if (!user || !sessionStillValid(request.session, user)) {
+                    log('warn', 'WebSocket connection rejected: not authenticated.');
+                    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+                    socket.destroy();
+                    return;
+                }
 
-            wss.handleUpgrade(request, socket, head, (ws) => {
-                ws.userId = userId;
-                wss.emit('connection', ws, request);
+                wss.handleUpgrade(request, socket, head, (ws) => {
+                    ws.userId = userId;
+                    wss.emit('connection', ws, request);
+                });
             });
-        });
+        } catch (err) {
+            log('error', `WebSocket session check failed: ${err.message}`);
+            socket.destroy();
+        }
     });
 
     wss.on('connection', (ws, request) => {
@@ -121,11 +152,33 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
 
         log('debug', `WebSocket connected (user: ${userId})`);
 
+        if (ws.isPublic) {
+            publicConnections++;
+            ws.messageCount = 0;
+            const send = ws.send.bind(ws);
+            ws.send = (data) => {
+                if (ws.bufferedAmount + Buffer.byteLength(data) > MAX_PUBLIC_UNREAD_BYTES) return ws.terminate();
+                send(data);
+            };
+        }
+
+        // ws closes the connection itself
+        ws.on('error', (err) => {
+            log('debug', `WebSocket error: ${err.message}`);
+        });
+
         ws.on('pong', () => {
             ws.isAlive = true;
         });
 
         ws.on('message', (data) => {
+            // More can arrive in the same read after the connection is closed
+            if (ws.readyState !== WebSocket.OPEN) return;
+            if (ws.isPublic) {
+                if (++ws.messageCount > MAX_PUBLIC_MESSAGES) return ws.terminate();
+                if (data.length > MAX_PUBLIC_MESSAGE_BYTES) return ws.close(1009);
+            }
+
             let msg;
             try {
                 msg = JSON.parse(data.toString());
@@ -140,6 +193,7 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
         });
 
         ws.on('close', () => {
+            if (ws.isPublic) publicConnections--;
             // Unsubscribe from all servers on disconnect
             for (const serverId of ws.subscribedServers) {
                 const proc = serverManager.getProcess(serverId);
@@ -160,6 +214,8 @@ function initWebSocket(httpServer, sessionMiddleware, serverManager) {
                 return ws.terminate();
             }
             ws.isAlive = false;
+            // Replies still waiting to be read keep counting
+            if (ws.isPublic && ws.bufferedAmount === 0) ws.messageCount = 0;
             ws.ping();
         });
     }, 30000);
@@ -192,6 +248,10 @@ async function handleMessage(ws, msg, serverManager) {
                 ws.send(JSON.stringify({ type: 'error', message: 'Missing serverId.' }));
                 return;
             }
+            if (typeof serverId !== 'string' || !UUID_RE.test(serverId)) {
+                ws.send(JSON.stringify({ type: 'error', message: 'Invalid serverId.' }));
+                return;
+            }
 
             // Lazy-create a ServerProcess on subscribe so the ws is registered
             // as a subscriber BEFORE any state changes. Without this, subscribes
@@ -199,13 +259,18 @@ async function handleMessage(ws, msg, serverManager) {
             // created by startServer has an empty subscribers set).
             let proc;
             try {
-                proc = await serverManager.getOrCreateProcess(serverId);
+                if (!ws.isPublic || await serverManager.knowsServer(serverId)) {
+                    proc = await serverManager.getOrCreateProcess(serverId);
+                }
             } catch (err) {
                 log('warn', `WebSocket subscribe: failed to load server ${serverId}: ${err.message}`);
             }
+            // It may have closed while the server loaded
+            if (ws.readyState !== WebSocket.OPEN) return;
 
             if (proc) {
                 proc.subscribe(ws);
+                ws.subscribedServers.add(serverId);
             } else {
                 // Server doesn't exist in DB — send a minimal "subscribed" stub
                 // so the client's UI still renders something.
@@ -221,7 +286,6 @@ async function handleMessage(ws, msg, serverManager) {
                     crashReason: null
                 }));
             }
-            ws.subscribedServers.add(serverId);
             break;
         }
 
@@ -267,7 +331,7 @@ async function handleMessage(ws, msg, serverManager) {
         }
 
         default:
-            ws.send(JSON.stringify({ type: 'error', message: `Unknown message type: ${msg.type}` }));
+            ws.send(JSON.stringify({ type: 'error', message: `Unknown message type: ${String(msg.type).slice(0, 100)}` }));
     }
 }
 

@@ -92,6 +92,53 @@ img {
 }
 
 /* ---- Icon Alignment ---- */
+/* Goes on the text beside an icon, never on the icon. Centring then uses the
+   capitals and baseline, not the line box, whose spare room sits unevenly. */
+@supports (text-box: trim-both cap alphabetic) {
+    .icon-label {
+        text-box: trim-both cap alphabetic;
+        padding-block: calc((1lh - 1cap) / 2);
+    }
+
+    /* The browser draws text and icons on whole pixels, rounding each by
+       itself. Below a height such as 28.8px they can round apart, so the
+       heights that aren't whole pixels are made whole. */
+    h1, h2, h3, h4, h5, h6 {
+        line-height: round(1.2em, 1px);
+    }
+
+    [style*="font-size: 0.65rem"],
+    [style*="font-size: 0.7rem"],
+    [style*="font-size: 0.8rem"],
+    [style*="font-size: 0.85rem"],
+    [style*="font-size: 0.9rem"] {
+        line-height: round(1.5em, 1px);
+    }
+
+    /* The label's own height comes out 0.02px short, which adds up over a page of cards. */
+    .card-header > .icon-label {
+        min-height: 1lh;
+    }
+
+    .badge {
+        padding-block: round(0.35em, 1px);
+    }
+}
+
+/* Holds an icon level with the first line of text that wraps. */
+.icon-line {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    height: 1lh;
+}
+
+/* White is too faint on these two. */
+.badge.bg-info,
+.badge.bg-warning {
+    --bs-badge-color: #000;
+}
+
 .badge .material-icons-outlined {
     vertical-align: middle;
 }
@@ -100,6 +147,11 @@ td > .material-icons-outlined {
     vertical-align: middle;
     position: relative;
     top: -2px;
+}
+
+/* These sit beside a badge, not plain text. */
+#events-tbody td > .material-icons-outlined {
+    top: 0;
 }
 
 [data-state="starting"] .server-state-badge,
@@ -235,7 +287,7 @@ td > .material-icons-outlined {
 }
 
 .type-card .material-icons-outlined {
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--bs-secondary-color);
 }
 
 .type-card.selected .material-icons-outlined {
@@ -248,12 +300,6 @@ td > .material-icons-outlined {
     width: 36px;
     height: 36px;
     object-fit: contain;
-    opacity: 0.8;
-    transition: opacity 0.2s;
-}
-
-.type-card.selected .type-card-logo {
-    opacity: 1;
 }
 
 .server-type-logo {
@@ -406,6 +452,11 @@ td > .material-icons-outlined {
     filter: none;
 }
 
+.toast .btn-close {
+    --bs-btn-close-opacity: 1;
+    --bs-btn-close-hover-opacity: 1;
+}
+
 .toast-container .toast {
     animation: toast-slide-in 0.35s ease-out;
 }
@@ -456,7 +507,7 @@ td > .material-icons-outlined {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--bs-secondary-color);
 }
 
 /* Primary cell in Modrinth result tables: width:100% + max-width:0 makes the

@@ -22,8 +22,8 @@
                             <div class="d-flex align-items-center justify-content-between">
                                 <div>
                                     <h6 class="mb-1 d-flex align-items-center gap-2">
-                                        <span class="material-icons-outlined" style="font-size: 1.2rem;">backup</span>
-                                        Manual Backup
+                                        <span class="material-icons-outlined" style="font-size: 1.25rem;">backup</span>
+                                        <span class="icon-label">Manual Backup</span>
                                     </h6>
                                     <small class="text-body-secondary">Create a full backup of the server
                                         directory.</small>
@@ -31,7 +31,7 @@
                                 <button type="button" class="btn btn-success btn-sm d-flex align-items-center gap-1"
                                     id="create-backup-btn">
                                     <span class="material-icons-outlined" style="font-size: 1rem;">add</span>
-                                    Create Backup
+                                    <span class="icon-label">Create Backup</span>
                                 </button>
                             </div>
                         </div>
@@ -41,8 +41,8 @@
                     <div class="card mb-3">
                         <div class="card-body p-4">
                             <h6 class="mb-3 d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined" style="font-size: 1.2rem;">schedule</span>
-                                Scheduled Backups
+                                <span class="material-icons-outlined" style="font-size: 1.25rem;">schedule</span>
+                                <span class="icon-label">Scheduled Backups</span>
                             </h6>
                             <div class="form-check form-switch mb-3">
                                 <input class="form-check-input" type="checkbox" id="scheduleEnabled"
@@ -90,8 +90,8 @@
                     <div class="card mb-3">
                         <div class="card-body p-4">
                             <h6 class="mb-1 d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined" style="font-size: 1.2rem;">auto_delete</span>
-                                Retention Policy
+                                <span class="material-icons-outlined" style="font-size: 1.25rem;">auto_delete</span>
+                                <span class="icon-label">Retention Policy</span>
                             </h6>
                             <small class="text-body-secondary d-block mb-3">Applied after every backup, both manual and
                                 scheduled.</small>
@@ -126,14 +126,14 @@
                     <div class="card">
                         <div class="card-header d-flex align-items-center justify-content-between">
                             <strong class="d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined" style="font-size: 1.2rem;">inventory_2</span>
+                                <span class="material-icons-outlined" style="font-size: 1.25rem;">inventory_2</span>
                                 <%# One flex item, or the header's gap would space out the brackets. %>
-                                <span>Backups (<span id="backup-count"><%= backups.length %></span>)</span>
+                                <span class="icon-label">Backups (<span id="backup-count"><%= backups.length %></span>)</span>
                             </strong>
                         </div>
                             <div class="card-body text-center text-body-secondary py-5<%= backups.length === 0 ? '' : ' d-none' %>" id="backups-empty">
                                 <span class="material-icons-outlined mb-2"
-                                    style="font-size: 3rem; opacity: 0.3;">backup</span>
+                                    style="font-size: 3rem;">backup</span>
                                 <p class="mb-0">No backups yet. Create one above to get started.</p>
                             </div>
                                 <div class="table-responsive<%= backups.length === 0 ? ' d-none' : '' %>" id="backups-table">
@@ -154,7 +154,7 @@
                                                     <td class="text-center">
                                                         <span
                                                             class="material-icons-outlined text-body-secondary align-middle"
-                                                            style="font-size: 1.2rem;">
+                                                            style="font-size: 1.25rem;">
                                                             <%= backup.type==='scheduled' ? 'schedule' : 'backup' %>
                                                         </span>
                                                     </td>
@@ -185,7 +185,7 @@
                                                             </a>
                                                             <!-- Restore -->
                                                             <button type="button"
-                                                                class="btn btn-outline-primary btn-sm d-inline-flex align-items-center justify-content-center restore-btn"
+                                                                class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center justify-content-center restore-btn"
                                                                 style="width: 32px; height: 32px; padding: 0;"
                                                                 title="Restore" data-backup-id="<%= backup.id %>"
                                                                 data-backup-name="<%= backup.name %>">
@@ -219,8 +219,8 @@
                     <div class="modal-content">
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined text-success">backup</span>
-                                Create Backup
+                                <span class="material-icons-outlined">backup</span>
+                                <span class="icon-label">Create Backup</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
@@ -240,8 +240,8 @@
                                 </div>
                                 <div class="alert alert-warning d-flex align-items-center gap-2 py-2 px-3 mb-3<%= _serverStopped ? ' d-none' : '' %>"
                                     role="alert" data-hide-when="<%= _gate %>">
-                                    <span class="material-icons-outlined" style="font-size: 1.2rem;">warning</span>
-                                    <small>The server will be stopped to create the backup.</small>
+                                    <span class="material-icons-outlined" style="font-size: 1.25rem;">warning</span>
+                                    <small class="icon-label">The server will be stopped to create the backup.</small>
                                 </div>
                                 <div class="form-check<%= _serverStopped ? ' d-none' : '' %>" data-hide-when="<%= _gate %>">
                                     <input class="form-check-input" type="checkbox" id="startAfterBackup" checked>
@@ -270,8 +270,8 @@
                     <div class="modal-content">
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
-                                <span class="material-icons-outlined text-primary">restore</span>
-                                Restore Backup
+                                <span class="material-icons-outlined">restore</span>
+                                <span class="icon-label">Restore Backup</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
@@ -280,8 +280,8 @@
                                 <%# Tracks the live state like the create modal's twin above. %>
                                 <div class="alert alert-warning d-flex align-items-center gap-2 py-2 px-3 mb-3<%= _serverStopped ? ' d-none' : '' %>"
                                     role="alert" data-hide-when="<%= _gate %>">
-                                    <span class="material-icons-outlined" style="font-size: 1.2rem;">warning</span>
-                                    <small>The server will be stopped to restore the backup.</small>
+                                    <span class="material-icons-outlined" style="font-size: 1.25rem;">warning</span>
+                                    <small class="icon-label">The server will be stopped to restore the backup.</small>
                                 </div>
                                     <div class="form-check">
                                         <input class="form-check-input" type="checkbox" id="startAfterRestore" checked>
@@ -310,7 +310,7 @@
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title d-flex align-items-center gap-2">
                                 <span class="material-icons-outlined text-danger">delete</span>
-                                Delete Backup
+                                <span class="icon-label">Delete Backup</span>
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>

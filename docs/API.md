@@ -24,7 +24,7 @@ curl -H "Authorization: Bearer cbx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" 
 - Keys start with `cbx_` and are shown **once** at creation. Only a SHA-256 hash is stored.
 - Bearer requests **do not need CSRF tokens** — calls are stateless, no cookies required.
 - Keys have **no scopes and no expiry**; a key grants the same access as the account that created it. Revoke keys you no longer use.
-- The key-management endpoints themselves (`/account/apikeys`) reject bearer auth — managing keys requires an interactive login session, so a leaked key cannot mint or delete keys.
+- The key-management endpoints themselves (`/account/apikeys`) reject bearer auth. Managing keys requires an interactive, signed-in session, so a leaked key cannot mint or delete keys.
 
 Failed authentication returns `401 {"error": "unauthorized"}`.
 
@@ -115,7 +115,7 @@ The server object returned by these endpoints contains the full configuration (n
 | GET | `/versions?type=<type>&channel=<stable\|all>` | Minecraft versions for a type, newest first. `channel` defaults to `stable`; `all` additionally includes snapshot/pre-release versions where the type has them. Returns `{"versions": [{"id", "channel", "channelLabel"?, "releaseDate"?}], "latest"}` — `channel` is one of `stable`, `snapshot`, `pre-release`, `rc`, `beta`, `experimental`; `channelLabel` is the upstream-native channel name where it differs from the normalized one (Forge: `recommended`/`latest`); `releaseDate` (ISO) is present where upstream publishes one (vanilla); `latest` is always the newest **stable** version |
 | GET | `/versions/:type/builds/:version` | Builds for a version, newest first, including non-stable channels. Returns `{"builds": [{"build", "channel"}]}` |
 | GET | `/servers/:id/stats` | Live resource stats + history. Returns `{"stats": {state, uptime, uptimeFormatted, cpuPercent, memoryBytes, memoryAllocatedMb, diskBytes, playerCount, players, ...}, "history": [...]}` |
-| GET | `/servers/:id/events?limit=&types=` | Event history, newest first. `limit` max 200 (default 50); `types` is a comma-separated filter. Returns `{"events": [...]}` |
+| GET | `/servers/:id/events?limit=&types=` | Event history, newest first. Each server keeps its newest 500. `limit` max 200 (default 50); `types` is a comma-separated filter. Returns `{"events": [...]}` |
 
 ### Create / duplicate / import / delete
 
@@ -124,7 +124,7 @@ The server object returned by these endpoints contains the full configuration (n
 | POST | `/servers` | Create a server. Body: `{name, serverType, version, port, memory, eula, javaArgs?, gamemode?, difficulty?, levelType?, seed?, group?, customJarUrl?}`. `eula` must be truthy; `customJarUrl` required (http/https) when `serverType` is `custom`. `gamemode` defaults to `survival` and `difficulty` to `normal`; both are always names here and in the server record, but Minecraft before 1.14 reads them only as numbers (a name there quietly plays Survival on Easy), so for those versions Craftbox writes the numbers to `server.properties`. See [World Type](#world-type) for `levelType`. Returns `201 {"success": true, "server": {...}, "warnings": [...]}` (see [Shared ports](#shared-ports)); provisioning continues in the background |
 | POST | `/servers/from-modpack` | Create from a Modrinth modpack — see [Modrinth](#modrinth) |
 | POST | `/servers/from-mrpack` | Create from an uploaded `.mrpack` file — see [Modrinth](#modrinth) |
-| POST | `/servers/:id/duplicate` | Clone a server. Body: `{name, port, includeWorld?, stopFirst?, startAfter?}`. Without `includeWorld: true` the copy leaves the world out: the folder `level-name` names, its `_nether` and `_the_end` folders, and `world`, `world_nether` and `world_the_end`. `409` if running and `stopFirst` is not set. Returns `201 {"success": true, "server": {...}, "warnings": [...]}` (see [Shared ports](#shared-ports)) |
+| POST | `/servers/:id/duplicate` | Clone a server. Body: `{name, port, includeWorld?, stopFirst?, startAfter?}`. Without `includeWorld: true` the copy leaves the world out: the folder `level-name` names, its `_nether` and `_the_end` folders, and `world`, `world_nether` and `world_the_end`. It also leaves out any other world that is a link to somewhere else. With it, linked worlds are copied for real. `409` if running and `stopFirst` is not set, if the server is restarting or busy with another task, or if the world can't be opened or is outside the server's folder. `507` if there isn't enough disk space. Returns `201 {"success": true, "server": {...}, "warnings": [...]}` (see [Shared ports](#shared-ports)) |
 | POST | `/servers/import` | Import a transfer archive — see [Server transfer](#server-transfer) |
 | DELETE | `/servers/:id` | Delete a server and its data. `409` unless `stopped`/`crashed` |
 
@@ -164,7 +164,7 @@ The [WebSocket](#websocket-protocol) is the live feed, but it does not accept be
 | POST | `/servers/:id/advertisedip` | Set the address shown on the status page. Body: `{value}` |
 | POST | `/servers/:id/motd` | Set the MOTD. Body: `{motd}` |
 | POST | `/servers/:id/properties` | Update `server.properties`. Body: an object keyed by property name, plus an optional `backup` flag (reserved — never written as a property). A partial update: properties left out keep their current value, and keys not already in the file are ignored. Toggles take `true`/`false` (boolean or string) — anything else is `400`. `gamemode` and `difficulty` take names, written as the numbers a server before Minecraft 1.14 reads (see `POST /servers`). With `backup: true` see [Restore-point backups](#restore-point-backups) — returns `202` instead of `{"success": true, "warnings": [...]}` (see [Shared ports](#shared-ports)) |
-| POST | `/servers/:id/edit-file` | Save a text file inside the server directory. Body: `{filePath, content}`. `403` on path traversal, `400` if the target is not text (see [Text vs binary](#files)) |
+| POST | `/servers/:id/edit-file` | Save a text file inside the server directory. Body: `{filePath, content}`. `403` on path traversal, `400` if the target is not text (see [Text vs binary](#files)), `413` if `content` is over 5 MB |
 
 ### World Type
 
@@ -192,11 +192,11 @@ Paths are relative to the server directory and are resolved against it with syml
 | POST | `/servers/:id/files/mkdir` | Create a directory. Body: `{path, name}` — `path` is the parent (omitted = server root). `409` if the name is taken |
 | POST | `/servers/:id/files/mkfile` | Create an empty file. Body: `{path, name}` — `path` is the parent directory (omitted = server root). Any extension; an existing file is never truncated — `409` if the name is taken |
 | POST | `/servers/:id/files/rename` | Rename a file or directory in place. Body: `{path, newName}`. Requires the server `stopped`/`crashed` (`409` otherwise). `409` if the new name is taken, or if the entry is held open by the server; changing only the letter case is allowed |
-| POST | `/servers/:id/files/delete` | Delete a file, or a directory and everything inside it. Body: `{path}`. Requires the server `stopped`/`crashed` (`409` otherwise); `409` if the entry is held open by the server. `400` for the server directory itself |
+| POST | `/servers/:id/files/delete` | Delete a file, or a directory and everything inside it. A link is removed, not followed. Body: `{path}`. Requires the server `stopped`/`crashed` (`409` otherwise); `409` if the entry is held open by the server. `400` for the server directory itself |
 
 > **Text vs binary is decided by content, not by extension.** There is no list of readable extensions to keep up with: a file is text if its first 8 KB decode as UTF-8, contain no NUL byte, and are not mostly control characters. So `.jsonl`, `.json5`, a mod's own invented config extension and a name with no extension at all all open, without anyone having to add them anywhere. Two shortcuts sit either side of that check — always-binary extensions (`.jar .zip .png .dat .nbt .mca .mrpack .exe .db`, and the rest of the usual archive/image/media/compiled set) are refused without a read, so listing a `mods/` folder stays cheap; and when there is nothing to read at all — the path does not exist yet, or the running server holds it locked — a list of known text extensions stands in.
 >
-> The content check also catches the reverse case: a UTF-16 or latin-1 file wearing a `.txt` is refused, because the panel reads and writes UTF-8 throughout and would show it as mojibake and mangle it on save. `.nbt` and `.dat` are refused for the same reason — they are gzipped binary, and earlier versions wrongly offered them for editing.
+> The content check also catches the reverse case: a UTF-16 or latin-1 file wearing a `.txt` is refused, because the panel reads and writes UTF-8 throughout and would show it as mojibake and mangle it on save. The editor and `/edit-file` check the whole file for this, not just the first 8 KB. `.nbt` and `.dat` are refused for the same reason — they are gzipped binary, and earlier versions wrongly offered them for editing.
 
 > **Reading a file larger than 5 MB.** `/file` returns the whole file up to 5 MB and `413` past it. Beyond that, ask for a byte window with **`?tail=`** (last N bytes) or **`?offset=`&`limit=`** (explicit window) — the two forms are mutually exclusive, and both are byte counts, not lines or characters. A window is clamped to 5 MB and to the file's actual length, so an over-large ask returns short rather than failing, and `truncated` in the response says whether anything was left out. A window landing mid-character is trimmed back to a whole one, so `content` never contains a replacement character from the cut; `offset` reports where the returned bytes actually start after that trim.
 >
@@ -483,7 +483,7 @@ The server pings every 30 seconds and drops sockets that miss a pong.
 { "type": "ping" }
 ```
 
-`command` is rejected on public sockets and requires the server to be `running`.
+`command` is rejected on public sockets and requires the server to be `running`. A message can be up to 64 KB; a longer one closes the socket. So does one sent in more than 4 fragments. Public sockets have tighter limits: messages of up to 1 KB, and 200 of them in 30 seconds. One that falls behind on reading is closed too. At most 1,000 can be open at once, and any more are refused with `503`.
 
 ### Server → client messages
 
@@ -507,4 +507,4 @@ The server pings every 30 seconds and drops sockets that miss a pong.
 
 ## Rate limiting
 
-`POST /login` is rate limited: 5 failed sign-ins per 15 minutes per IP, after which every attempt is refused with `429` until the window has passed, the right password included. A successful sign-in isn't counted (before 1.2.3 it was), although it still shows in the `RateLimit-Remaining` header of its own response. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies in front of Craftbox so the client IP is read from `X-Forwarded-For` rather than being the proxy's own. The public mods download, `GET /status/:id/mods`, is limited too: 20 per 15 minutes per IP, and at most two being prepared at once across the panel, since each is packed on disk before it is sent; past either limit it answers `429` (with `Retry-After` when it's the second). There is currently **no rate limiting on `/api/v1`, the rest of `/status`, or the WebSocket** — be a considerate client, and treat API keys like passwords.
+`POST /login` is rate limited: 5 failed sign-ins per 15 minutes per IP, after which every attempt is refused with `429` until the window has passed, the right password included. A successful sign-in isn't counted (before 1.2.3 it was), although it still shows in the `RateLimit-Remaining` header of its own response. Behind a reverse proxy, set `TRUST_PROXY` to the number of proxies in front of Craftbox so the client IP is read from `X-Forwarded-For` rather than being the proxy's own. The public mods download, `GET /status/:id/mods`, is limited too: 20 per 15 minutes per IP, and at most two being prepared at once across the panel, since each is packed on disk before it is sent; past either limit it answers `429` (with `Retry-After` when it's the second). There is currently **no rate limiting on `/api/v1`, the rest of `/status`, or the signed-in WebSocket** — be a considerate client, and treat API keys like passwords.

@@ -53,7 +53,7 @@
         var td = document.createElement('td');
         var icon = document.createElement('span');
         icon.className = 'material-icons-outlined text-body-secondary';
-        icon.style.fontSize = '1.2rem';
+        icon.style.fontSize = '1.25rem';
         icon.textContent = name;
         td.appendChild(icon);
         return td;
@@ -124,7 +124,7 @@
 
         if (!file.isDirectory) {
             if (file.editable) {
-                var edit = squareControl('a', 'btn btn-outline-primary', 'edit');
+                var edit = squareControl('a', 'btn btn-outline-secondary', 'edit');
                 edit.href = '/servers/' + serverId + '/edit-file?path=' + encodeURIComponent(relPath);
                 edit.title = 'Edit';
                 group.appendChild(edit);
@@ -304,7 +304,7 @@
                 // proxies with request-body caps), merging the results.
                 for (var j = 0; j < list.length; j++) {
                     var file = list[j];
-                    var prefix = (list.length > 1 ? (j + 1) + ' of ' + list.length + ' — ' : '') + file.name;
+                    var prefix = (list.length > 1 ? (j + 1) + ' of ' + list.length + ' · ' : '') + file.name;
                     showOverlay('Uploading files...', prefix);
                     var result = await uploadFile('/api/v1/servers/' + serverId + '/files/upload', file, {
                         fieldName: 'files',
@@ -353,7 +353,7 @@
         } else if (uploadedCount === 0) {
             showToast(rejectedCount === 1
                 ? 'File rejected: ' + ((rejected[0] && rejected[0].reason) || 'unknown reason') + '.'
-                : 'No files uploaded — all ' + rejectedCount + ' were rejected.', 'danger');
+                : 'All ' + rejectedCount + ' files were rejected.', 'danger');
         } else if (rejectedCount > 0) {
             showToast(uploadedCount + ' ' + noun + ' uploaded' + replacedNote
                 + ', ' + rejectedCount + ' rejected.', 'warning');
@@ -472,7 +472,7 @@
                 if (!pendingDelete) return;
 
                 confirmDeleteBtn.disabled = true;
-                confirmDeleteBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Deleting...';
+                confirmDeleteBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Deleting...</span>';
 
                 function done() {
                     confirmDeleteBtn.disabled = false;
@@ -563,7 +563,7 @@
                 }
 
                 confirmRenameBtn.disabled = true;
-                confirmRenameBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Renaming...';
+                confirmRenameBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Renaming...</span>';
 
                 try {
                     var res = await apiFetch('/api/v1/servers/' + serverId + '/files/rename', {
@@ -641,7 +641,7 @@
             }
 
             confirmBtn.disabled = true;
-            confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Creating...';
+            confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Creating...</span>';
 
             function failed(message) {
                 showToast(message, 'danger');

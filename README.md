@@ -9,7 +9,7 @@
 <div align="center">
 
 ![license](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square)
-![version](https://img.shields.io/badge/version-1.3.1-brightgreen?style=flat-square)
+![version](https://img.shields.io/badge/version-1.3.2-brightgreen?style=flat-square)
 ![docker](https://img.shields.io/badge/docker-supported-blue?style=flat-square)
 
 [![discord](https://img.shields.io/discord/667479986214666272?logo=discord&logoColor=white&style=flat-square)](https://diamonddigital.dev/discord)
@@ -88,7 +88,7 @@ docker run -d \
 
 > **Note:** The Docker image only exposes ports **25500-25600** for Minecraft servers, allowing up to 100 servers. When creating servers in Craftbox, make sure to assign ports within this range. If you only need a few servers, you can expose a smaller subset (e.g. `-p 25500-25510:25500-25510`).
 
-> **Image tags:** `latest` always points at the newest stable release. To stay on a release line, pin a major (`1`), a minor (`1.2`) or an exact version (`1.2.0`). Pre-releases are published under their exact version (e.g. `1.3.0-beta.1`) and the `next` tag, and never move `latest`.
+> **Image tags:** `latest` is the newest stable release, `beta` is the newest beta or stable release, and `alpha` is the newest release of any kind. None of them ever moves to an older version. To stay on a release line, pin a major (`1`), a minor (`1.3`) or an exact version (`1.3.2`). Every pre-release also has its exact version (e.g. `1.3.0-beta.1`).
 
 Alternatively, use `docker-compose.yml`:
 
@@ -135,11 +135,11 @@ npm run dev
 |---|---|---|
 | `PORT` | `6464` | Port for the web panel. |
 | `NODE_ENV` | `development` | Set to `production` for secure session cookies (required when serving over HTTPS). |
-| `TRUST_PROXY` | `false` | The number of reverse proxies in front of Craftbox. Set it to `1` for a single proxy (e.g. Nginx, Caddy, or a Cloudflare Tunnel), `2` for a proxy behind a proxy, and so on. This is how many `X-Forwarded-For` hops are believed, so the login rate limiter sees the real client address and secure cookies work behind a TLS-terminating proxy. `true` is accepted as an alias for `1`; `false` or `0` trusts no proxy. Do not set it higher than the number of proxies you actually have, or clients can forge their address. Craftbox logs a warning when a request comes through a proxy and this is off. |
+| `TRUST_PROXY` | `false` | The number of reverse proxies in front of Craftbox. Set it to `1` for a single proxy (e.g. Nginx, Caddy, or a Cloudflare Tunnel), `2` for a proxy behind a proxy, and so on. This is how many `X-Forwarded-For` hops are believed, so the sign-in rate limiter sees the real client address and secure cookies work behind a TLS-terminating proxy. `true` is accepted as an alias for `1`; `false` or `0` trusts no proxy. Do not set it higher than the number of proxies you actually have, or clients can forge their address. Craftbox logs a warning when a request comes through a proxy and this is off. |
 | `ALLOWED_ORIGINS` | *(empty)* | Extra page origins allowed to open the live console's connection, comma-separated, e.g. `https://craftbox.example.com`. Only needed behind a reverse proxy that passes on neither the browser's `Host` header nor `X-Forwarded-Host`, in which case the console and live updates stay offline and the log says which origin was turned away. |
 | `LOG_LEVEL` | `INFO` | `NONE`, `ERROR`, `WARN`, `INFO`, `DEBUG`. |
 
-> **Deployment note:** When deploying behind HTTPS (directly or via a reverse proxy), you **must** set `NODE_ENV=production` so that session cookies are marked `Secure` and only transmitted over encrypted connections. Without this, browsers will reject session cookies over HTTPS with `SameSite=Strict`, and login will not persist. If that HTTPS is terminated by a reverse proxy, also set `TRUST_PROXY` to the number of proxies in front of Craftbox, otherwise the panel sees plain HTTP arriving from the proxy and will not send the `Secure` cookie at all. Craftbox logs the value it resolved for both at startup.
+> **Deployment note:** When deploying behind HTTPS (directly or via a reverse proxy), you **must** set `NODE_ENV=production` so that session cookies are marked `Secure` and only transmitted over encrypted connections. Without this, browsers will reject session cookies over HTTPS with `SameSite=Strict`, and sign-ins will not persist. If that HTTPS is terminated by a reverse proxy, also set `TRUST_PROXY` to the number of proxies in front of Craftbox, otherwise the panel sees plain HTTP arriving from the proxy and will not send the `Secure` cookie at all. Craftbox logs the value it resolved for both at startup.
 
 
 ## API
