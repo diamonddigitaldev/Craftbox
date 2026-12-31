@@ -7,6 +7,11 @@ const { backupsDb, serversDb, BACKUPS_DIR, SERVERS_DIR } = require('../db');
 const { findServer } = require('../utils/findServer');
 const { log } = require('../utils/log');
 const { formatSize } = require('../utils/formatSize');
+const { planServerArchive } = require('../utils/serverCopy');
+const {
+    addServerFiles, assertFits, readServerEntries, extractServerEntries, planRestore, relinkServerFiles, describeGaps,
+    describeRefused
+} = require('../utils/serverArchive');
 
 // Prevent concurrent backups for the same server
 const activeLocks = new Map();
@@ -102,12 +107,25 @@ async function runBackupJob(serverId, name, type = 'manual') {
     }
 }
 
+/**
+ * Work out what a backup of the server holds. Changes nothing, so it can run
+ * before a server is stopped. Throws, with a status, if the world can't be read
+ * or the backup might not fit: it's only known to be smaller than the files.
+ * @param {string} serverId
+ */
+async function planBackup(serverId) {
+    const serverDir = path.join(SERVERS_DIR, serverId);
+    if (!fs.existsSync(serverDir)) throw new Error('Server directory not found.');
+    const plan = await planServerArchive(serverDir, { action: 'backed up' });
+    assertFits(BACKUPS_DIR, plan.bytes, 'for this backup');
+    return plan;
+}
+
 async function _doCreateBackup(serverId, name, type) {
     const server = await findServer(serverId);
     if (!server) throw new Error('Server not found.');
 
-    const serverDir = path.join(SERVERS_DIR, serverId);
-    if (!fs.existsSync(serverDir)) throw new Error('Server directory not found.');
+    const plan = await planBackup(serverId);
 
     const backupDir = ensureBackupDir(serverId);
     const timestamp = safeTimestamp();
@@ -120,20 +138,30 @@ async function _doCreateBackup(serverId, name, type) {
         const output = fs.createWriteStream(zipPath);
         const archive = new ZipArchive({ zlib: { level: 5 } });
 
-        output.on('close', resolve);
-        archive.on('error', (err) => {
-            // Clean up partial file on error
+        let failure = null;
+        const fail = (err) => {
+            if (failure) return;
+            failure = err;
+            archive.abort();
+            output.destroy();
+        };
+        // Windows can't delete the partial file until it's closed
+        output.on('close', () => {
+            if (!failure) return resolve();
             try { fs.unlinkSync(zipPath); } catch {}
-            reject(err);
+            reject(failure);
         });
+        output.on('error', fail);
+        archive.on('error', fail);
+        archive.on('warning', (err) => log('warn', `[${server.name}] Backup: ${err.message}`));
 
         archive.pipe(output);
-        archive.directory(serverDir, false);
+        addServerFiles(archive, plan);
 
         // Embed server DB config so restores are exact
         archive.append(JSON.stringify(server, null, 2), { name: 'craftbox-config.json' });
 
-        archive.finalize();
+        archive.finalize().catch(fail);
     });
 
     const stat = fs.statSync(zipPath);
@@ -155,13 +183,9 @@ async function _doCreateBackup(serverId, name, type) {
     return backup;
 }
 
-/**
- * Restore a backup over the server directory.
- * The server MUST be stopped before calling this.
- * @param {string} serverId
- * @param {string} backupId
- */
-async function restoreBackup(serverId, backupId) {
+// Open a backup and work out what restoring it does, then hand both to `use`.
+// Nothing has been changed if this throws before `use` is called.
+async function withRestorePlan(serverId, backupId, use) {
     const backup = await backupsDb.get(`backup_${backupId}`);
     if (!backup || backup.serverId !== serverId) throw new Error('Backup not found.');
 
@@ -173,32 +197,55 @@ async function restoreBackup(serverId, backupId) {
 
     const serverDir = path.join(SERVERS_DIR, serverId);
 
-    log('info', `[${server.name}] Restoring backup: ${backup.filename}`);
-
-    // Clear server directory contents (preserve logs/ folder)
-    const dirEntries = fs.readdirSync(serverDir);
-    for (const entry of dirEntries) {
-        if (entry === 'logs') continue;
-        const entryPath = path.join(serverDir, entry);
-        fs.rmSync(entryPath, { recursive: true, force: true });
-    }
-
-    // Extract backup with zip-slip protection. node-stream-zip streams entries
-    // from disk, so archive size is not limited by process memory.
+    // node-stream-zip streams entries from disk, so archive size is not limited
+    // by process memory.
     const zip = new StreamZip.async({ file: zipPath });
     try {
-        const zipEntries = await zip.entries();
-        const resolvedServerDir = path.resolve(serverDir) + path.sep;
-        for (const entry of Object.values(zipEntries)) {
-            const target = path.resolve(serverDir, entry.name);
-            if (!target.startsWith(resolvedServerDir)) {
-                throw new Error(`Zip entry escapes target directory: ${entry.name}`);
-            }
-        }
-        await zip.extract(null, serverDir);
+        const entries = await readServerEntries(zip, serverDir);
+        const plan = await planRestore(serverDir, entries);
+        assertFits(SERVERS_DIR, plan.needed, 'to restore this backup', plan.freed);
+        return await use({ backup, server, serverDir, zip, entries, plan });
+    } finally {
+        try { await zip.close(); } catch { /* ignore */ }
+    }
+}
+
+/**
+ * Check that a backup can be restored. Changes nothing, so it can run before a
+ * server is stopped. Throws, with a status, if it doesn't fit.
+ * @param {string} serverId
+ * @param {string} backupId
+ */
+async function checkRestore(serverId, backupId) {
+    await withRestorePlan(serverId, backupId, () => {});
+}
+
+/**
+ * Restore a backup over the server directory.
+ * The server MUST be stopped before calling this.
+ *
+ * A world that was linked from elsewhere comes back as a real folder. Its files
+ * at the other end of the link are left alone.
+ * @param {string} serverId
+ * @param {string} backupId
+ * @returns {Promise<{warning: string|null}>} What the backup didn't hold, if anything
+ */
+async function restoreBackup(serverId, backupId) {
+    return withRestorePlan(serverId, backupId, async ({ backup, server, serverDir, zip, entries, plan }) => {
+        log('info', `[${server.name}] Restoring backup: ${backup.filename}`);
+
+        // Clear server directory contents (preserve logs/ folder)
+        for (const place of plan.remove) fs.rmSync(place, { recursive: true, force: true });
+
+        // craftbox-config.json is metadata, not a server file
+        const hasConfig = entries.files.some(file => file.name === 'craftbox-config.json');
+        const refused = await extractServerEntries(zip, serverDir, {
+            ...entries, files: entries.files.filter(file => file.name !== 'craftbox-config.json')
+        });
+        refused.push(...await relinkServerFiles(plan));
 
         // Restore server DB config from backup if present
-        if (zipEntries['craftbox-config.json']) {
+        if (hasConfig) {
             try {
                 const savedConfig = JSON.parse((await zip.entryData('craftbox-config.json')).toString('utf8'));
                 // Read again, as auto-start may have been changed while the
@@ -220,15 +267,12 @@ async function restoreBackup(serverId, backupId) {
                 log('warn', `[${server.name}] Failed to restore config from backup: ${err.message}`);
             }
         }
-    } finally {
-        try { await zip.close(); } catch { /* ignore */ }
-    }
 
-    // Remove craftbox-config.json from the server directory (it's metadata, not a server file)
-    const configOnDisk = path.join(serverDir, 'craftbox-config.json');
-    try { if (fs.existsSync(configOnDisk)) fs.unlinkSync(configOnDisk); } catch {}
-
-    log('info', `[${server.name}] Backup restored successfully.`);
+        const warning = [describeGaps(plan), describeRefused(refused)].filter(Boolean).join(' ') || null;
+        if (warning) log('warn', `[${server.name}] ${warning}`);
+        log('info', `[${server.name}] Backup restored successfully.`);
+        return { warning };
+    });
 }
 
 /**
@@ -335,6 +379,8 @@ async function deleteAllBackups(serverId) {
 module.exports = {
     createBackup,
     runBackupJob,
+    planBackup,
+    checkRestore,
     restoreBackup,
     deleteBackup,
     listBackups,

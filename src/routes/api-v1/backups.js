@@ -9,6 +9,8 @@ const { log } = require('../../utils/log');
 const { logEvent } = require('../../utils/eventLogger');
 const {
     runBackupJob,
+    planBackup,
+    checkRestore,
     restoreBackup,
     deleteBackup,
     listBackups,
@@ -21,6 +23,12 @@ const {
 const { STATES } = require('../../mc/stateMachine');
 const { syncServerConfig } = require('../../mc/syncServerConfig');
 const { notifyContentChanged } = require('../../utils/liveUpdates');
+
+// Refuse with the reason: a state conflict or a full disk is no server fault
+function refuseSetup(res, err, what) {
+    if (res.headersSent) return;
+    res.status(err.status || 500).json({ error: err.status ? err.message : `${what} failed: ${err.message}` });
+}
 
 async function getServerWithState(req) {
     const id = req.params.id;
@@ -107,7 +115,6 @@ router.post('/servers/:id/backups', async (req, res) => {
     if (!server) return res.status(404).json({ error: 'Server not found.' });
 
     const serverManager = req.app.get('serverManager');
-    const proc = serverManager?.getProcess(server.id);
     const stopFirst = req.body?.stopFirst === 'true' || req.body?.stopFirst === true;
     const startAfter = req.body?.startAfter === 'true' || req.body?.startAfter === true;
     const initiatedBy = req.user.username;
@@ -136,9 +143,15 @@ router.post('/servers/:id/backups', async (req, res) => {
 
     let lockOwnedByRoute = true;
     try {
-        if (server.state === STATES.RUNNING || server.state === STATES.STARTING) {
+        // Before the server is stopped, so a backup that can't be made changes nothing
+        await planBackup(server.id);
+
+        // Checking the files can take a while, so the server may have started since
+        const { state } = await getServerWithState(req) || server;
+        if (state === STATES.RUNNING || state === STATES.STARTING) {
+            if (!stopFirst) throw Object.assign(new Error('Server must be stopped to create a backup.'), { status: 409 });
             await serverManager.stopServer(server.id, { initiatedBy });
-            await proc.waitForState(STATES.STOPPED, 60000);
+            await serverManager.getProcess(server.id).waitForState(STATES.STOPPED, 60000);
         }
 
         await serverManager.setOperationalState(server.id, STATES.BACKING_UP);
@@ -184,11 +197,7 @@ router.post('/servers/:id/backups', async (req, res) => {
     } catch (err) {
         if (lockOwnedByRoute) releaseBackupLock(server.id);
         log('error', `Backup setup failed for ${server.name}: ${err.message}`);
-        if (!res.headersSent) {
-            // A rejected state transition is a conflict, not a server fault.
-            if (err.status === 409) return res.status(409).json({ error: err.message });
-            res.status(500).json({ error: `Backup failed: ${err.message}` });
-        }
+        refuseSetup(res, err, 'Backup');
     }
 });
 
@@ -203,7 +212,6 @@ router.post('/servers/:id/backups/:backupId/restore', async (req, res) => {
     if (!server) return res.status(404).json({ error: 'Server not found.' });
 
     const serverManager = req.app.get('serverManager');
-    const proc = serverManager?.getProcess(server.id);
     const startAfter = req.body?.startAfter === 'true' || req.body?.startAfter === true;
     const initiatedBy = req.user.username;
     const backupId = req.params.backupId;
@@ -215,9 +223,14 @@ router.post('/servers/:id/backups/:backupId/restore', async (req, res) => {
     }
 
     try {
-        if (server.state === STATES.RUNNING || server.state === STATES.STARTING) {
+        // Before the server is stopped, so a restore that doesn't fit changes
+        // nothing. The job reports anything else that's wrong with the backup.
+        await checkRestore(server.id, backupId).catch(err => { if (err.status) throw err; });
+
+        const { state } = await getServerWithState(req) || server;
+        if (state === STATES.RUNNING || state === STATES.STARTING) {
             await serverManager.stopServer(server.id, { initiatedBy });
-            await proc.waitForState(STATES.STOPPED, 60000);
+            await serverManager.getProcess(server.id).waitForState(STATES.STOPPED, 60000);
         }
 
         await serverManager.setOperationalState(server.id, STATES.RESTORING);
@@ -226,7 +239,7 @@ router.post('/servers/:id/backups/:backupId/restore', async (req, res) => {
         (async () => {
             try {
                 const backup = await backupsDb.get(`backup_${backupId}`);
-                await restoreBackup(server.id, backupId);
+                const { warning: gaps } = await restoreBackup(server.id, backupId);
                 await syncServerConfig(server.id);
 
                 const restoreDetail = backup?.createdAt
@@ -234,14 +247,14 @@ router.post('/servers/:id/backups/:backupId/restore', async (req, res) => {
                     : 'Restored from backup';
                 logEvent(server.id, 'backup_restore', restoreDetail, { initiatedBy }).catch(() => {});
 
-                let warning = null;
+                let warning = gaps;
                 if (startAfter) {
                     try {
                         await serverManager.setOperationalState(server.id, STATES.STOPPED);
                         await serverManager.startServer(server.id, { initiatedBy });
                     } catch (err) {
                         log('error', `Failed to start server after restore: ${err.message}`);
-                        warning = 'Backup restored, but server failed to start: ' + err.message;
+                        warning = [gaps, 'Backup restored, but server failed to start: ' + err.message].filter(Boolean).join(' ');
                     }
                 } else {
                     await serverManager.setOperationalState(server.id, STATES.STOPPED);
@@ -259,10 +272,7 @@ router.post('/servers/:id/backups/:backupId/restore', async (req, res) => {
         })();
     } catch (err) {
         log('error', `Restore setup failed for ${server.name}: ${err.message}`);
-        if (!res.headersSent) {
-            if (err.status === 409) return res.status(409).json({ error: err.message });
-            res.status(500).json({ error: `Restore failed: ${err.message}` });
-        }
+        refuseSetup(res, err, 'Restore');
     }
 });
 
