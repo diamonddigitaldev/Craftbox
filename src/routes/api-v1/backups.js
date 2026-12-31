@@ -2,7 +2,9 @@ const express = require('express');
 const fs = require('fs');
 const router = express.Router();
 const { DownloadReporter, sendFileDownload } = require('../../utils/download');
-const { serversDb, backupsDb } = require('../../db');
+const { backupsDb } = require('../../db');
+const { findServer } = require('../../utils/findServer');
+const { isUuid } = require('../../utils/uuid');
 const { log } = require('../../utils/log');
 const { logEvent } = require('../../utils/eventLogger');
 const {
@@ -20,12 +22,9 @@ const { STATES } = require('../../mc/stateMachine');
 const { syncServerConfig } = require('../../mc/syncServerConfig');
 const { notifyContentChanged } = require('../../utils/liveUpdates');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 async function getServerWithState(req) {
     const id = req.params.id;
-    if (!UUID_RE.test(id)) return null;
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     if (!server) return null;
     const serverManager = req.app.get('serverManager');
     if (serverManager) {
@@ -63,7 +62,7 @@ router.get('/servers/:id/backups/:backupId/download', async (req, res) => {
         res.status(status).json({ error });
     };
 
-    if (!UUID_RE.test(req.params.backupId)) return reject(400, 'Invalid backup ID.');
+    if (!isUuid(req.params.backupId)) return reject(400, 'Invalid backup ID.');
     if (!server) return reject(404, 'Server not found.');
 
     // Check ownership, not just existence — a backup id from another server
@@ -197,7 +196,7 @@ router.post('/servers/:id/backups', async (req, res) => {
 // 202 immediately; completion is reported via the per-server WebSocket as
 // { type: 'operation', operation: 'restore', status: 'complete'|'failed', ... }.
 router.post('/servers/:id/backups/:backupId/restore', async (req, res) => {
-    if (!UUID_RE.test(req.params.backupId)) {
+    if (!isUuid(req.params.backupId)) {
         return res.status(400).json({ error: 'Invalid backup ID.' });
     }
     const server = await getServerWithState(req);
@@ -269,7 +268,7 @@ router.post('/servers/:id/backups/:backupId/restore', async (req, res) => {
 
 // DELETE /servers/:id/backups/:backupId — Delete a backup
 router.delete('/servers/:id/backups/:backupId', async (req, res) => {
-    if (!UUID_RE.test(req.params.backupId)) {
+    if (!isUuid(req.params.backupId)) {
         return res.status(400).json({ error: 'Invalid backup ID.' });
     }
     const server = await getServerWithState(req);

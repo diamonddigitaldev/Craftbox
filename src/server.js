@@ -159,11 +159,9 @@ if (process.platform !== 'win32' && !process.env.LC_ALL && !process.env.LC_CTYPE
         app.use(passport.initialize());
         app.use(passport.session());
 
-        // Make app version available to all views
-        app.use((req, res, next) => {
-            res.locals.version = version;
-            next();
-        });
+        // Make app version available to all views. It is also on every script and
+        // stylesheet address, so a browser fetches them again after an update.
+        app.locals.version = version;
 
         // Make server-state visual metadata (badge color/icon/label) available
         // to every EJS template without each render call passing it explicitly.

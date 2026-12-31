@@ -1,6 +1,7 @@
 const WebSocket = require('ws');
 const { log } = require('./utils/log');
 const { findUserById, sessionStillValid } = require('./auth');
+const { isUuid } = require('./utils/uuid');
 
 // Extra page origins allowed to open the signed-in socket, for a reverse proxy
 // that passes on neither the browser's Host nor an X-Forwarded-Host.
@@ -9,7 +10,6 @@ const ALLOWED_ORIGINS = new Set(String(process.env.ALLOWED_ORIGINS || '')
     .map(o => o.trim().replace(/\/+$/, '').toLowerCase())
     .filter(Boolean));
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Far more than any message a page sends
 const MAX_MESSAGE_BYTES = 64 * 1024;
 // Pages send each message in one piece. This leaves room for a proxy to split it.
@@ -248,7 +248,7 @@ async function handleMessage(ws, msg, serverManager) {
                 ws.send(JSON.stringify({ type: 'error', message: 'Missing serverId.' }));
                 return;
             }
-            if (typeof serverId !== 'string' || !UUID_RE.test(serverId)) {
+            if (!isUuid(serverId)) {
                 ws.send(JSON.stringify({ type: 'error', message: 'Invalid serverId.' }));
                 return;
             }

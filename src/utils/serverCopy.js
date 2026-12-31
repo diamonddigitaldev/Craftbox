@@ -9,6 +9,9 @@ function isWithin(dir, target) {
     return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
+// path.relative, as Windows ignores case in names
+const isSamePlace = (a, b) => path.relative(a, b) === '';
+
 // The real path of something that may not exist, through the nearest folder
 // above it that does. Windows has two spellings of a long folder name.
 async function realPlace(place) {
@@ -98,7 +101,7 @@ async function planServerCopy(sourceDir, newDir, { includeWorld }) {
             const children = names.map(name => path.join(relative, name));
             const near = new Set(children.filter(child => isNear(current, child)));
             for (const child of [...near, ...children.filter(child => !near.has(child))]) {
-                if (child === 'logs' || isLeftOut(child)) continue;
+                if (isSamePlace(child, 'logs') || isLeftOut(child)) continue;
                 await walk(path.join(from, path.basename(child)), child, isWorld, chain);
             }
         } else if (stat.isFile()) {
@@ -110,8 +113,7 @@ async function planServerCopy(sourceDir, newDir, { includeWorld }) {
 
     async function walkLink(from, relative, inWorld, chain) {
         const to = path.join(newDir, relative);
-        // path.relative, as Windows ignores case in names
-        const isProperties = path.relative('server.properties', relative) === '';
+        const isProperties = isSamePlace(relative, 'server.properties');
 
         let target;
         try {

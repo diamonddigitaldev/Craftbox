@@ -54,6 +54,16 @@ test('copies the files, counts them and leaves the logs', async (t) => {
     assert.deepEqual(fs.readdirSync(to).sort(), ['mods', 'server.jar', 'world']);
 });
 
+test('a linked logs folder is left behind, in any case on Windows', async (t) => {
+    const { base, from, to } = setup(t);
+    fs.mkdirSync(path.join(base, 'elsewhere'));
+    const name = process.platform === 'win32' ? 'Logs' : 'logs';
+    linkDir(path.join(base, 'elsewhere'), path.join(from, name));
+    write(path.join(from, 'server.jar'), 'jar');
+    await copy(from, to);
+    assert.deepEqual(fs.readdirSync(to), ['server.jar']);
+});
+
 test('without the world, leaves out the folders level-name names', async (t) => {
     const { from, to } = setup(t);
     write(path.join(from, 'server.properties'), 'level-name=saves/main\n');

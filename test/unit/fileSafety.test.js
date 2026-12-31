@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { isPathInside, isEntryInside, isPlainName } = require('../../src/utils/pathSafety');
+const { isPathInside, leadsInside, isEntryInside, isPlainName } = require('../../src/utils/pathSafety');
 const { isZipFile } = require('../../src/utils/uploadSafety');
 
 function tempDir(t) {
@@ -73,6 +73,32 @@ test('isPathInside allows a link that stays inside', (t) => {
     if (!link(t, path.join(base, 'world'), path.join(base, 'link'), 'junction')) return;
     assert.equal(isPathInside(base, path.join(base, 'link', 'new.txt')), true);
     assert.equal(isPathInside(path.join(base, 'link'), path.join(base, 'link', 'new.txt')), true, 'the base is a link');
+});
+
+test('isPathInside asks the disk nothing about a path written outside', (t) => {
+    const base = tempDir(t);
+    const outside = [path.join(base, '..', 'other'), path.join(base, '..'), path.join(base, '..', path.basename(base) + '-two', 'x')];
+    if (process.platform === 'win32') outside.push('//127.0.0.1/none/x', '\\\\?\\' + path.join(base, 'x'));
+    const asked = [];
+    for (const name of ['lstatSync', 'statSync', 'existsSync', 'realpathSync']) {
+        const real = fs[name];
+        t.mock.method(fs, name, (p, ...rest) => { asked.push(String(p)); return real(p, ...rest); });
+    }
+    for (const place of outside) {
+        assert.equal(isPathInside(base, path.resolve(base, place)), false, place);
+        assert.equal(isEntryInside(base, path.join(place, 'entry')), false, place);
+    }
+    assert.deepEqual(asked, []);
+    assert.equal(isPathInside(base, path.join(base, '..name', 'x')), true, 'a name that starts with dots');
+});
+
+test('leadsInside knows a folder by any name that leads to it', (t) => {
+    const base = tempDir(t);
+    fs.mkdirSync(path.join(base, 'shared'));
+    fs.mkdirSync(path.join(base, 'other'));
+    if (!link(t, path.join(base, 'shared'), path.join(base, 'mods'), 'junction')) return;
+    assert.equal(leadsInside(path.join(base, 'mods'), path.join(base, 'shared', 'a.jar')), true);
+    assert.equal(leadsInside(path.join(base, 'mods'), path.join(base, 'other', 'a.jar')), false);
 });
 
 test('isPathInside refuses a path it cannot check', (t) => {

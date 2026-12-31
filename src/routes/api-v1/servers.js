@@ -8,6 +8,8 @@ const { DownloadReporter, sendFileDownload, sendArchiveDownload } = require('../
 const { v4: uuidv4 } = require('uuid');
 const router = express.Router();
 const { serversDb, backupsDb, eventsDb, SERVERS_DIR } = require('../../db');
+const { findServer } = require('../../utils/findServer');
+const { isUuid } = require('../../utils/uuid');
 const {
     ensureBackupDir,
     resolveBackupPath,
@@ -33,7 +35,7 @@ const { createDgupRouter, multerShim } = require('../../middleware/dgup');
 const { sendTooLarge } = require('../../middleware/fileSaveBody');
 const { syncServerConfig } = require('../../mc/syncServerConfig');
 const { STATES } = require('../../mc/stateMachine');
-const { isPathInside, isEntryInside, isPlainName } = require('../../utils/pathSafety');
+const { isPathInside, leadsInside, isEntryInside, isPlainName } = require('../../utils/pathSafety');
 const { notifyDashboard, notifyContentChanged } = require('../../utils/liveUpdates');
 const { normalizeGroupName, getGroupColor, getStoredGroupColor, setGroupColor, pruneGroupMetaIfEmpty, GROUP_NAME_ERROR, GROUP_COLOR_REGEX } = require('../../utils/serverGroups');
 const { MC_VERSION_RE, isReleaseVersion } = require('../../utils/mcVersion');
@@ -55,7 +57,7 @@ const { updateContent } = require('../../services/modrinthContent');
 // Shared 404 helper — returns the server record or sends 404 JSON and returns null.
 // The caller must `return` after a null result.
 async function loadServerOr404(req, res) {
-    const server = await serversDb.get(`server_${req.params.id}`);
+    const server = await findServer(req.params.id);
     if (!server) {
         res.status(404).json({ error: 'Server not found.' });
         return null;
@@ -282,7 +284,6 @@ async function downloadJarSafely(type, source, jarPath) {
     }
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Transfer archives are .cbx files (a zip container with a Craftbox manifest).
 const IMPORT_EXTENSIONS = ['.cbx'];
@@ -667,7 +668,7 @@ router.post('/servers/:id/upgrade-jar', async (req, res) => {
                 const result = await downloadJarSafely(type, source, jarPath);
                 libStash?.commit();
 
-                const fresh = await serversDb.get(`server_${server.id}`);
+                const fresh = await findServer(server.id);
                 if (fresh) {
                     if (type === 'custom') fresh.customJarUrl = targetUrl;
                     if (isVersionChange) fresh.version = targetVersion;
@@ -995,7 +996,7 @@ router.use('/servers/:id/icon/upload', createDgupRouter({
     extError: 'Only PNG files are allowed.',
     mimetype: 'image/png',
     validate: async (req) => {
-        const server = await serversDb.get(`server_${req.params.id}`);
+        const server = await findServer(req.params.id);
         return server ? null : { status: 404, error: 'Server not found.' };
     }
 }, uploadIconHandler));
@@ -1264,7 +1265,7 @@ router.post('/servers', async (req, res) => {
                 }, { version: versionStr });
                 writeEula(serverDir);
 
-                const fresh = await serversDb.get(`server_${id}`);
+                const fresh = await findServer(id);
                 if (fresh) {
                     fresh.build = downloadResult?.build || null;
                     fresh.javaMajor = downloadResult?.javaMajor || null;
@@ -1324,7 +1325,7 @@ async function markProvisionFailed(req, id, operation, errMessage, crashPrefix) 
     // Flag it so the console page shows the failure MODAL (auto-delete flow)
     // rather than the ordinary crash banner. Written after setOperationalState
     // so it survives that call's own state write.
-    const fresh = await serversDb.get(`server_${id}`);
+    const fresh = await findServer(id);
     if (fresh) {
         fresh.provisionFailed = true;
         await serversDb.set(`server_${id}`, fresh);
@@ -1339,7 +1340,7 @@ async function markProvisionFailed(req, id, operation, errMessage, crashPrefix) 
     // present user's delete usually wins, making this a no-op.
     const timer = setTimeout(async () => {
         try {
-            const current = await serversDb.get(`server_${id}`);
+            const current = await findServer(id);
             if (!current || !current.provisionFailed) return; // already removed
             serverManager?.removeProcess(id);
             req.app.get('backupScheduler')?.stopSchedule(id);
@@ -1429,7 +1430,7 @@ async function provisionModpackServer({ req, id, serverDir, name, base, mrpack, 
 
         // The manifest is authoritative for loader + MC version; the record's
         // provisional values (from Modrinth version metadata) are replaced.
-        const fresh = await serversDb.get(`server_${id}`);
+        const fresh = await findServer(id);
         if (fresh) {
             fresh.serverType = result.serverType;
             fresh.version = result.mcVersion;
@@ -1890,7 +1891,7 @@ const importServerHandler = async (req, res) => {
 
         // Sanity-check the embedded server object before touching disk or DB.
         const source = manifest.server;
-        if (!source || typeof source !== 'object' || !UUID_RE.test(String(source.id))) {
+        if (!source || typeof source !== 'object' || !isUuid(source.id)) {
             await discard();
             return rejectImport(400, 'Export manifest is invalid.');
         }
@@ -1941,7 +1942,7 @@ const importServerHandler = async (req, res) => {
 
         // Keep the source UUID when it is free on this instance; otherwise re-key.
         let finalId = String(source.id).toLowerCase();
-        if (await serversDb.get(`server_${finalId}`) || fs.existsSync(path.join(SERVERS_DIR, finalId))) {
+        if (await findServer(finalId) || fs.existsSync(path.join(SERVERS_DIR, finalId))) {
             finalId = uuidv4();
         }
 
@@ -1949,6 +1950,8 @@ const importServerHandler = async (req, res) => {
         // is taken as every address, which can only warn more, never less.
         const warnings = await portClashWarnings(portNum, { excludeId: finalId });
         if (warnings.length > 0) log('warn', `Import of "${trimmedName}": ${warnings[0]}`);
+
+        if (source.autoStart) warnings.push('Auto-start is off for this server.');
 
         const groupResult = normalizeGroupName(source.group);
         const importedServer = {
@@ -1960,7 +1963,8 @@ const importServerHandler = async (req, res) => {
             memory: memoryNum,
             jarFile: source.jarFile || 'server.jar',
             group: groupResult.valid ? groupResult.value : null,
-            autoStart: !!source.autoStart,
+            // Starting it is for whoever imports it to choose
+            autoStart: false,
             // The archive is a snapshot, so the advertised address comes across
             // with everything else — a move to a host that answers on a
             // different name is an edit away, and losing it silently was worse
@@ -2157,7 +2161,7 @@ router.post('/servers/:id/duplicate', async (req, res) => {
     const stopFirst = req.body.stopFirst === 'true' || req.body.stopFirst === true;
     const startAfter = req.body.startAfter === 'true' || req.body.startAfter === true;
 
-    const currentState = async () => serverManager.getState(await serversDb.get(`server_${id}`) || server);
+    const currentState = async () => serverManager.getState(await findServer(id) || server);
     // Why a server in `state` can't be duplicated now, or null if it can
     const busyReason = (state) => {
         // Between its stop and its start a restarting server reads as stopped
@@ -2489,7 +2493,7 @@ router.post('/servers/:id/edit', async (req, res) => {
         // instead of writing our copy back: persisting a stale `state: "running"`
         // makes _ensureProcess rebuild the process in that state, and the restart
         // then dies with "Cannot start server in state: running".
-        const current = await serversDb.get(`server_${id}`);
+        const current = await findServer(id);
         if (current) {
             server.state = current.state;
             server.crashReason = current.crashReason;
@@ -2831,7 +2835,8 @@ function heldOpenTargets(server, serverDir) {
 function isHeldOpen(targets, destPath) {
     const resolved = path.resolve(destPath);
     return targets.files.includes(resolved)
-        || targets.dirs.some(dir => isPathInside(dir, resolved));
+        // A folder can be reached under another name through a link
+        || targets.dirs.some(dir => leadsInside(dir, resolved));
 }
 
 // Craftbox mirrors a few server.properties / eula.txt values in the database,
@@ -2962,7 +2967,7 @@ router.use('/servers/:id/files/upload', createDgupRouter({
     // `fields` option in public/js/dgup.js), so the server's existence is the
     // only thing there is to preflight here.
     validate: async (req) => {
-        const server = await serversDb.get(`server_${req.params.id}`);
+        const server = await findServer(req.params.id);
         if (!server) return { status: 404, error: 'Server not found.' };
         return null;
     }
@@ -3212,24 +3217,27 @@ router.get('/servers/:id/export', async (req, res) => {
     if (!server) return;
 
     const serverManager = req.app.get('serverManager');
-    const liveState = serverManager.getState(server);
-    if (liveState === STATES.PROVISIONING) {
-        return res.status(409).json({ error: 'Wait for the server to finish provisioning.' });
-    }
-    if (!['stopped', 'crashed'].includes(liveState)) {
-        return res.status(409).json({ error: 'Stop the server before exporting.' });
-    }
-
-    const serverDir = path.join(SERVERS_DIR, server.id);
-    if (!fs.existsSync(serverDir)) return res.status(404).json({ error: 'Server directory not found.' });
-
-    const includeBackups = req.query.backups === 'true';
-    const includeEvents = req.query.events === 'true';
-    const startAfter = req.query.start === 'true';
-    const initiatedBy = req.user?.username;
     const reporter = new DownloadReporter({
         req, serverManager, serverId: server.id, label: 'server export'
     });
+    const refuse = (status, error) => {
+        reporter.failed(error);
+        res.status(status).json({ error });
+    };
+
+    const liveState = serverManager.getState(server);
+    if (liveState === STATES.PROVISIONING) {
+        return refuse(409, 'Wait for the server to finish provisioning.');
+    }
+    if (!['stopped', 'crashed'].includes(liveState)) {
+        return refuse(409, 'Stop the server before exporting.');
+    }
+
+    const serverDir = path.join(SERVERS_DIR, server.id);
+    if (!fs.existsSync(serverDir)) return refuse(404, 'Server directory not found.');
+
+    const includeBackups = req.query.backups === 'true';
+    const includeEvents = req.query.events === 'true';
 
     // Hold the backup lock while the archive is packed so a scheduled backup
     // can't write a partial zip into it. Released the moment packing ends —
@@ -3237,9 +3245,7 @@ router.get('/servers/:id/export', async (req, res) => {
     let lockHeld = false;
     if (includeBackups) {
         if (!tryAcquireBackupLock(server.id)) {
-            const busy = 'A backup is currently in progress. Try again when it completes.';
-            reporter.failed(busy);
-            return res.status(409).json({ error: busy });
+            return refuse(409, 'A backup is currently in progress. Try again when it completes.');
         }
         lockHeld = true;
     }
@@ -3248,18 +3254,6 @@ router.get('/servers/:id/export', async (req, res) => {
             releaseBackupLock(server.id);
             lockHeld = false;
         }
-    };
-
-    // Optional restart once the archive has fully streamed — by then every
-    // server file has been read and packed, so starting the server can no
-    // longer corrupt the export.
-    let startRequested = false;
-    const startServerAfterExport = () => {
-        if (!startAfter || startRequested || !serverManager) return;
-        startRequested = true;
-        serverManager.startServer(server.id, { initiatedBy }).catch((err) => {
-            log('error', `Failed to start server after export: ${err.message}`);
-        });
     };
 
     try {
@@ -3297,7 +3291,7 @@ router.get('/servers/:id/export', async (req, res) => {
             estimatedBytes += backups.reduce((sum, b) => sum + (Number(b.size) || 0), 0);
         }
 
-        log('info', `Exporting server "${server.name}" (${server.id}), backups: ${includeBackups} (${backups.length}), events: ${includeEvents} (${events.length}), startAfter: ${startAfter}`);
+        log('info', `Exporting server "${server.name}" (${server.id}), backups: ${includeBackups} (${backups.length}), events: ${includeEvents} (${events.length})`);
 
         // A .cbx transfer archive is a zip container with a Craftbox manifest at
         // its root. The dedicated media type stops browsers from "correcting"
@@ -3332,11 +3326,8 @@ router.get('/servers/:id/export', async (req, res) => {
         });
         releaseLock();
 
-        // Only a delivered archive counts as an export: an abandoned download
-        // leaves the server stopped, exactly as it was before the click.
         if (res.writableFinished) {
             log('info', `Export of "${server.name}" (${server.id}) completed, ${formatSize(sent)} sent`);
-            startServerAfterExport();
         }
     } catch (err) {
         releaseLock();

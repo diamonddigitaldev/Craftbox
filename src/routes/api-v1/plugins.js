@@ -4,7 +4,8 @@ const path = require('path');
 const os = require('os');
 const multer = require('multer');
 const router = express.Router();
-const { serversDb, SERVERS_DIR } = require('../../db');
+const { SERVERS_DIR } = require('../../db');
+const { findServer } = require('../../utils/findServer');
 const { log } = require('../../utils/log');
 const { getContentType } = require('../../utils/contentType');
 const {
@@ -22,12 +23,10 @@ const { cleanupTempFiles, isZipFile } = require('../../utils/uploadSafety');
 const { createDgupRouter, multerShim } = require('../../middleware/dgup');
 const { notifyContentChanged } = require('../../utils/liveUpdates');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function getServerWithState(req) {
     const id = req.params.id;
-    if (!UUID_RE.test(id)) return null;
-    const server = await serversDb.get(`server_${id}`);
+    const server = await findServer(id);
     if (!server) return null;
     const serverManager = req.app.get('serverManager');
     if (serverManager) {

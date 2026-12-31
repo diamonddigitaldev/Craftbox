@@ -5,13 +5,14 @@ const path = require('path');
 const router = express.Router();
 const { sendArchiveDownload } = require('../utils/download');
 const { serversDb } = require('../db');
+const { findServer } = require('../utils/findServer');
+const { isUuid } = require('../utils/uuid');
 const { getEvents } = require('../utils/eventLogger');
 const { getUptime, formatUptime } = require('../utils/resourceStats');
 const { log } = require('../utils/log');
 const ServerProcess = require('../mc/ServerProcess');
 const { getModEnvMap, listModFiles } = require('../utils/modEnvironment');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Only these event types are shown on public pages
 const PUBLIC_EVENT_TYPES = ['started', 'stopped', 'crashed', 'restarted'];
@@ -76,14 +77,14 @@ router.get('/status', async (req, res) => {
 
 // GET /status/:id — Individual server status page (accessible to anyone with the link)
 router.get('/status/:id', async (req, res) => {
-    if (!UUID_RE.test(req.params.id)) {
+    if (!isUuid(req.params.id)) {
         return res.status(404).render('errors/404', {
             title: '404', navbar: false, user: null, message: 'Server not found.'
         });
     }
 
     try {
-        const server = await serversDb.get(`server_${req.params.id}`);
+        const server = await findServer(req.params.id);
         if (!server) {
             return res.status(404).render('errors/404', {
                 title: '404', navbar: false, user: null, message: 'Server not found.'
@@ -168,12 +169,12 @@ const modsDownloadLimiter = rateLimit({
 
 // GET /status/:id/mods — Download mods folder as ZIP
 router.get('/status/:id/mods', modsDownloadLimiter, async (req, res) => {
-    if (!UUID_RE.test(req.params.id)) {
+    if (!isUuid(req.params.id)) {
         return res.status(404).json({ error: 'Not found.' });
     }
 
     try {
-        const server = await serversDb.get(`server_${req.params.id}`);
+        const server = await findServer(req.params.id);
         if (!server) return res.status(404).json({ error: 'Server not found.' });
 
         const serverDir = path.resolve(server.directory);
@@ -231,12 +232,12 @@ router.get('/status/:id/mods', modsDownloadLimiter, async (req, res) => {
 
 // GET /status/:id/api — JSON status for external tools/embedding
 router.get('/status/:id/api', async (req, res) => {
-    if (!UUID_RE.test(req.params.id)) {
+    if (!isUuid(req.params.id)) {
         return res.status(404).json({ error: 'Not found.' });
     }
 
     try {
-        const server = await serversDb.get(`server_${req.params.id}`);
+        const server = await findServer(req.params.id);
         if (!server) return res.status(404).json({ error: 'Server not found.' });
 
         const serverManager = req.app.get('serverManager');
