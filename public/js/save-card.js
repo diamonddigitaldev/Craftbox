@@ -23,6 +23,8 @@ var saveCard = (function () {
     var backupCheck = document.getElementById('saveBackup');
     var backupRow = backupCheck && backupCheck.closest('.save-card-backup');
     var status = document.getElementById('save-card-status');
+    var textEl = card.querySelector('.save-card-text .icon-label');
+    var UNSAVED = textEl.textContent;
     var discardEl = document.getElementById('discardModal');
     var SAVE_HTML = saveBtn.innerHTML;
 
@@ -40,6 +42,9 @@ var saveCard = (function () {
     var byTouch = false;
     var owed = [];         // saved, while another part of the same changes failed
     var restarted = null;  // the server a backup has just stopped and started
+    var ready = null;      // the wait for that, which is only done once a save
+    var covered = null;    // what was made inert, while the overlay is over the page
+    var phase = '';
 
     // ── What changed ──
 
@@ -85,10 +90,25 @@ var saveCard = (function () {
         if (backupRow && changed.length > 0) {
             card.classList.toggle('no-backup', !changed.some(function (part) { return part.backup; }));
         }
-        incomplete = changed.some(function (part) { return part.fields.some(isMissing); });
+        var missing = changed.flatMap(function (part) { return part.fields.filter(isMissing); });
+        incomplete = missing.length > 0;
         saveBtn.disabled = saving || incomplete;
         show(changed.length > 0);
+
+        // Nothing else says why Save is off when the field is in a closed section
+        var unseen = missing.find(function (field) { return field.closest('.collapse:not(.show)'); });
+        var text = unseen ? nameOf(unseen) + ' is required.' : UNSAVED;
+        if (text === textEl.textContent) return;
+        textEl.textContent = text;
+        if (visible) status.textContent = text;
     }
+
+    // Its label, without the unit: "Memory (MB)"
+    function nameOf(field) {
+        return field.labels[0].textContent.replace(/\(.*\)/, '').trim();
+    }
+    document.addEventListener('hidden.bs.collapse', check);
+    document.addEventListener('shown.bs.collapse', check);
 
     function show(on) {
         if (on === visible) return;
@@ -96,7 +116,7 @@ var saveCard = (function () {
         card.classList.toggle('show', on);
         document.documentElement.classList.toggle('has-save-card', on);
         // Filling this is what's read out, once, each time the card appears
-        status.textContent = on ? 'You have unsaved changes.' : '';
+        status.textContent = on ? UNSAVED : '';
         if (on) uncoverField();
         else if (backupCheck) backupCheck.checked = false;
     }
@@ -200,6 +220,51 @@ var saveCard = (function () {
         else saveBtn.innerHTML = SAVE_HTML;
     }
 
+    // ── The overlay, for a save with a backup ──
+    // It stays from the press until the server is back.
+
+    var PHASES = {
+        stopping: ['Stopping server…', 'The backup will begin once the server has stopped.'],
+        backing_up: ['Creating backup…', 'Compressing server files.'],
+        saving: ['Saving changes…', 'Please wait while your changes are applied.'],
+        starting: ['Starting server…', 'This may take a moment.']
+    };
+    // Out of the page, as what's inert isn't read out
+    document.body.appendChild(status);
+
+    function showPhase(name) {
+        if (!covered || name === phase) return;
+        phase = name;
+        showOverlay.apply(null, PHASES[name]);
+        status.textContent = PHASES[name].join(' ');
+    }
+
+    function cover() {
+        // Keeps the keyboard and screen readers out of what's behind
+        covered = Array.prototype.filter.call(document.body.children, function (el) { return el !== status && !el.inert; });
+        phase = '';
+        showPhase(isServerStopped() ? 'backing_up' : 'stopping');
+        covered = covered.filter(function (el) { return !el.contains(document.getElementById('overlay-title')); });
+        document.activeElement.blur();
+        covered.forEach(function (el) { el.inert = true; });
+    }
+
+    function uncover() {
+        if (!covered) return;
+        covered.forEach(function (el) { el.inert = false; });
+        covered = null;
+        hideOverlay();
+        status.textContent = '';
+    }
+
+    // The change is applied between the backup and the start, as "stopped"
+    function followState(state) {
+        if (state === 'stopped') {
+            if (phase === 'backing_up') showPhase('saving');
+        } else if (PHASES[state]) showPhase(state);
+    }
+    document.addEventListener('craftbox:state', function (e) { followState(e.detail.state); });
+
     function markSaved(part, sent) {
         part.fields.forEach(function (field) {
             var value = sent.get(field);
@@ -230,9 +295,12 @@ var saveCard = (function () {
         restarted = null;
         var results = [];
         var stopped = false;
+        ready = null;
+        if (wantBackup) cover();
         for (var part of changed) {
             var withBackup = wantBackup && !!part.backup;
             if (restarted && part.backup) await serverReady(restarted);
+            if (!withBackup) showPhase('saving');
             // Emptied while an earlier part was saved, so it stays on the card
             if (findInvalid(part)) {
                 stopped = true;
@@ -240,7 +308,10 @@ var saveCard = (function () {
             }
             // Taken now, as more can be typed while it saves
             var sent = new Map(part.fields.map(function (field) { return [field, valueOf(field)]; }));
-            var result = await part.save(withBackup).catch(function (err) {
+            var answer = part.save(withBackup);
+            // A backup has limits of its own
+            if (covered && !withBackup) answer = limit(answer, { ok: false, message: LOST });
+            var result = await answer.catch(function (err) {
                 // The card would stay locked on "Saving…"
                 console.error(err);
                 return { ok: false, message: 'Failed to save. Please try again.' };
@@ -257,6 +328,18 @@ var saveCard = (function () {
                 break;
             }
         }
+        if (restarted) {
+            if (!ready) showPhase('starting');
+            var state = await serverReady(restarted);
+            results.filter(function (r) { return r.ok && r.restarted; }).forEach(function (r) {
+                if (state === 'running') r.message += ' Server restarted.';
+                else if (state) {
+                    r.message += state === 'starting' ? ' The server isn\'t running yet.' : ' The server didn\'t start.';
+                    r.type = 'warning';
+                }
+            });
+        }
+        uncover();
         if (backupCheck) backupCheck.checked = wantBackup;
         check();
         setSaving(false);
@@ -308,12 +391,12 @@ var saveCard = (function () {
     // For a save that makes a backup first: the server stops, is backed up,
     // saved and started again in the background, and says so when it's done.
     api.saveWithBackup = async function (serverId, url, body, what, failed) {
-        showToast('Creating a backup, then saving your ' + what + '…', 'info');
+        var wasUp = !isServerStopped();
         var before = await saveEvents(serverId);
         if (!before) return { ok: false, message: failed };
         // Before the request, as a small server can be finished before it returns
         var done = awaitOperation(serverId, 'settings-save');
-        var res = await apiFetch(url, { method: 'POST', body: Object.assign({}, body, { backup: true }) });
+        var res = await answerToBackup(serverId, done, apiFetch(url, { method: 'POST', body: Object.assign({}, body, { backup: true }) }));
         var result = api.result(res, failed);
         if (!result.ok) {
             done.cancel();
@@ -323,15 +406,21 @@ var saveCard = (function () {
         var msg = await Promise.race([done, missedEnd(serverId, before[0] && before[0].id)]);
         done.cancel();
         ended = true;
-        if (msg.status === 'failed') {
+        // The server is started again after a failure too
+        if (wasUp && msg.status !== 'lost') restarted = serverId;
+        if (msg.status === 'lost') return { ok: false, message: msg.error };
+        if (msg.status !== 'complete') {
             return { ok: false, message: 'Save failed: ' + (msg.error || 'Unknown error') };
         }
-        var payload = msg.payload || {};
+        var payload = msg.payload || { restarted: wasUp };
+        if (!payload.restarted) restarted = null;
         result.backedUp = true;
-        result.message = payload.warning
-            || 'Backup created and ' + what + ' saved.' + (payload.restarted ? ' Server restarted.' : '');
+        result.message = payload.warning || 'Backup created and ' + what + ' saved.';
         if (payload.warning) result.type = 'warning';
-        if (payload.restarted) restarted = serverId;
+        if (payload.restarted) {
+            result.restarted = true;
+            restarted = serverId;
+        }
         return result;
     };
 
@@ -339,26 +428,75 @@ var saveCard = (function () {
         return new Promise(function (resolve) { setTimeout(resolve, ms); });
     }
 
+    // A lost connection can leave a request without an answer, and the page
+    // covered for good
+    var LOST = 'Lost the connection to the panel. Reload the page to check.';
+    // A short drop is no reason to give up on a long backup
+    var LOST_AFTER = 3 * 60 * 1000;
+    var NO_ANSWER = { ok: false, status: 408, data: { message: LOST } };
+    function limit(promise, otherwise, ms) {
+        return Promise.race([promise, wait(ms || 60000).then(function () { return otherwise; })]);
+    }
+    api.answer = function (request, ms) {
+        return limit(request, NO_ANSWER, ms);
+    };
+
+    // This one answers once the files have been looked through and the server has
+    // stopped. That's slow for a big world, so it's only given up when the panel
+    // stops answering anything for a while, or after about 10 minutes. The answer can be
+    // lost on its own too, and then `done` shows that the save went through.
+    async function answerToBackup(serverId, done, request) {
+        var answered = false;
+        async function lost() {
+            var heard = Date.now();
+            for (var tries = 0; tries < 120 && Date.now() - heard < LOST_AFTER && !answered; tries++) {
+                await wait(5000);
+                // "stopped" says nothing yet, so the overlay doesn't follow this
+                if (!answered && (await ask('/api/v1/servers/' + serverId)).ok) heard = Date.now();
+            }
+            return NO_ANSWER;
+        }
+        var finished = done.then(function () { return wait(5000); })
+            .then(function () { return { ok: true, status: 202, data: {} }; });
+        var res = await Promise.race([request, finished, lost()]);
+        answered = true;
+        return res;
+    }
+
+    function ask(path) {
+        return api.answer(apiFetch(path), 10000);
+    }
+
     async function serverState(serverId) {
-        var res = await apiFetch('/api/v1/servers/' + serverId);
-        return res.ok ? res.data.server.state : null;
+        var res = await ask('/api/v1/servers/' + serverId);
+        var state = res.ok && res.data ? res.data.server.state : null;
+        followState(state);
+        return state;
     }
 
     // Minecraft reads its properties as it starts, and writes them back. A
-    // change made in between would be lost, so it waits for that.
-    async function serverReady(serverId) {
-        for (var tries = 0; tries < 90; tries++) {
-            if (['running', 'stopped', 'crashed'].includes(await serverState(serverId))) return;
+    // change made in between would be lost, so it waits for that, though not for
+    // ever. Gives back the state, or null if the panel can't be reached.
+    function serverReady(serverId) {
+        ready = ready || settledState(serverId);
+        return ready;
+    }
+    async function settledState(serverId) {
+        for (var tries = 0, missed = 0; tries < 90 && missed < 10; tries++) {
+            var state = await serverState(serverId);
+            if (['running', 'stopped', 'crashed'].includes(state)) return state;
+            missed = state ? 0 : missed + 1;
             await wait(2000);
         }
+        return state;
     }
     api.serverReady = serverReady;
 
     // What the saves behind a backup have recorded, newest first, or null if
     // the panel can't be reached
     async function saveEvents(serverId) {
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/events?types=action&limit=200');
-        return res.ok ? res.data.events.filter(function (e) {
+        var res = await ask('/api/v1/servers/' + serverId + '/events?types=action&limit=200');
+        return res.ok && res.data ? res.data.events.filter(function (e) {
             return /^(Save failed: |Pre-.* backup created$)/.test(e.message);
         }) : null;
     }
@@ -369,16 +507,21 @@ var saveCard = (function () {
     var ended = true;
     async function missedEnd(serverId, lastId) {
         var settled = 0;
-        while (!ended && settled < 2) {
+        var heard = Date.now();
+        while (!ended && settled < 2 && Date.now() - heard < LOST_AFTER) {
             await wait(5000);
             if (ended) break;
             var state = await serverState(serverId);
-            settled = ['running', 'stopped', 'crashed'].includes(state) ? settled + 1 : 0;
+            // It's only started again once the change has been made, or has failed
+            settled = ['starting', 'running', 'stopped', 'crashed'].includes(state) ? settled + 1 : 0;
+            if (state) heard = Date.now();
         }
         if (ended) return new Promise(function () {});
+        var lost = { status: 'lost', error: LOST };
+        if (settled < 2) return lost;
         var last = (await saveEvents(serverId) || [])[0];
         // An older one is from another save, so this one never got that far
-        if (!last || last.id === lastId) return { status: 'failed', error: 'Lost the connection to the panel. Reload the page to check.' };
+        if (!last || last.id === lastId) return lost;
         return last.message.startsWith('Save failed: ')
             ? { status: 'failed', error: last.message.slice('Save failed: '.length) }
             : { status: 'complete' };

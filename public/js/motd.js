@@ -177,8 +177,9 @@
         }
     });
 
-    async function saveAlone(body) {
-        return saveCard.result(await apiFetch('/api/v1/servers/' + serverId + '/motd', { method: 'POST', body: body }), 'Failed to save MOTD.');
+    async function saveAlone(body, limited) {
+        var request = apiFetch('/api/v1/servers/' + serverId + '/motd', { method: 'POST', body: body });
+        return saveCard.result(await (limited ? limited(request) : request), 'Failed to save MOTD.');
     }
 
     // The MOTD is one of the server's properties, and their route can make a
@@ -187,11 +188,11 @@
     async function saveWithBackup(body) {
         var result = await saveCard.saveWithBackup(serverId, '/api/v1/servers/' + serverId + '/properties', body, 'MOTD', 'Failed to save MOTD.');
         if (!result.ok) return result;
-        var file = await apiFetch('/api/v1/servers/' + serverId + '/file?path=server.properties');
+        var file = await saveCard.answer(apiFetch('/api/v1/servers/' + serverId + '/file?path=server.properties'));
         var content = file.data && file.data.file && file.data.file.content;
         if (typeof content === 'string' && /^\s*motd\s*=/m.test(content)) return result;
         await saveCard.serverReady(serverId);
-        var alone = await saveAlone(body);
+        var alone = await saveAlone(body, saveCard.answer);
         if (!alone.ok) return alone;
         result.needsRestart = true;
         return result;

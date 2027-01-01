@@ -48,6 +48,18 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         assert(got.join() === want.join(), `saved to ${got.join() || 'nothing'}, not ${want.join()}`);
     };
 
+    // What the overlay says, where the focus is, and what a screen reader is told
+    const watchOverlay = () => page.eval(`(() => {
+        window.covers = [];
+        window.realOverlay ??= window.showOverlay;
+        window.showOverlay = (title, desc) => {
+            realOverlay(title, desc);
+            // Before the next message can change it
+            queueMicrotask(() => covers.push({ title, focus: document.activeElement.tagName, read: document.getElementById('save-card-status').textContent }));
+        };
+    })()`);
+    const assertUncovered = async () => assert(await page.eval(`!isOverlayVisible() && !document.querySelector('[inert]')`), 'the page is still covered');
+
     const editor = `/servers/${id}/edit-file?path=ci-dir/notes.txt`;
     const seedFile = async (content) => assertStatus(
         await api('POST', `/servers/${id}/edit-file`, { filePath: 'ci-dir/notes.txt', content }), 200, 'seed file');
@@ -203,21 +215,112 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
     await run.step('saves Properties behind a restore-point backup', async () => {
         const before = (await listBackups()).length;
         await page.goto(`/servers/${id}/properties`);
+        await watchOverlay();
         await page.type('[name="max-players"]', '13');
         await cardComes();
         await page.click('#saveBackup');
-        await page.click('#save-card-save');
-        await page.waitFor(`document.getElementById('save-card-save').textContent.includes('Saving…')`, { timeoutMs: 2000, what: '"Saving…"' }).catch((err) => {
-            // A small server can be done already
-            if (!/timed out/.test(err.message)) throw err;
-        });
+        await page.eval(`document.querySelector('[name="max-players"]').focus()`);
+        await page.press('s', { ctrl: true });
         await cardGoes(120_000);
+        const words = await page.eval('covers');
+        assert(words[0].title === 'Creating backup…' && words.some((w) => w.title === 'Saving changes…'),
+            `the overlay said ${words.map((w) => w.title).join(', ')}`);
+        assert(words.every((w) => w.focus === 'BODY' && w.read.startsWith(w.title)), `behind the overlay: ${JSON.stringify(words)}`);
+        await assertUncovered();
+        assert(await page.eval('document.activeElement.name') === 'max-players', 'the focus didn\'t come back');
+        await assertToasts('Backup created and properties saved.');
         assert(await property('max-players') === '13', 'max-players not saved');
         const backups = await listBackups();
         assert(backups.length === before + 1 && backups.some((b) => b.name === 'Pre-properties backup'),
             `backups: ${backups.map((b) => b.name).join(', ')}`);
         assert(await page.eval(`!document.getElementById('saveBackup').checked`), 'the box is still ticked');
+
+        // Off again after a failure too, with the card still there
+        await watchSaves('properties');
+        await page.type('[name="max-players"]', '14');
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+        assert(await isShown(), 'the failed save took the card away');
+        await assertUncovered();
+        await assertToasts('No, says the test.');
+        // A plain save never covers the page
+        await watchSaves();
+        await watchOverlay();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await cardGoes();
+        assert(await page.eval('covers.length') === 0, 'a plain save covered the page');
+        await takeToasts();
+        await page.type('[name="max-players"]', '13');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await takeToasts();
         await assertClean('the Properties page after a restore-point save');
+    });
+
+    await run.step('uncovers the page however a restore-point save ends', async () => {
+        // A panel that answers as told, on a clock that's 50 times as fast
+        const endings = [
+            { how: 'no answer to the save', post: 'never', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
+            { how: 'no answer to anything', post: 'never', get: 'never', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
+            { how: 'an answer that\'s lost on its own', post: 'never', state: 'running', done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.', within: 5000 },
+            { how: 'a stopped server with a lot of files', stopped: true, post: 'late', state: 'stopped', done: { status: 'complete', payload: {} }, says: 'Backup created and properties saved.', last: 'Creating backup…' },
+            { how: 'no answer after the save', get: 'never', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
+            { how: 'a missed message, and a server that never finishes starting', state: 'starting', event: 'Pre-properties backup created', says: 'Backup created and properties saved. The server isn\'t running yet.' },
+            { how: 'a missed failure', state: 'running', event: 'Save failed: disk full', says: 'Save failed: disk full', shown: true },
+            { how: 'a server that crashes as it starts', state: 'crashed', done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. The server didn\'t start.' },
+            { how: 'a server that starts', state: 'running', done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a failure while the server starts again', state: 'running', slow: true, done: { status: 'failed', error: 'disk full' }, says: 'Save failed: disk full', shown: true, last: 'Starting server…' },
+        ];
+        for (const ending of endings) {
+            await page.goto(`/servers/${id}/properties`);
+            await watchOverlay();
+            await page.type('[name="max-players"]', '15');
+            await cardComes();
+            await page.click('#saveBackup');
+            await page.eval(`(() => {
+                const e = ${JSON.stringify(ending)};
+                const never = new Promise(() => {});
+                const later = window.setTimeout;
+                window.setTimeout = (go, ms, ...rest) => later(go, ms / 50, ...rest);
+                const now = Date.now, began = now();
+                Date.now = () => began + (now() - began) * 50;
+                window.isServerStopped = () => !!e.stopped;
+                // The fast clock takes messages away fast too
+                window.said = [];
+                const show = window.showToast;
+                window.showToast = (message, type) => { said.push(message); show(message, type); };
+                let sent = false, asked = 0;
+                window.apiFetch = async (path, options) => {
+                    if (options?.method === 'POST') {
+                        sent = true;
+                        // Time for a few looks at the server before it answers
+                        if (e.post === 'late') await new Promise((go) => later(go, 500));
+                        if (e.done) later(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
+                            detail: { serverId: '${id}', operation: 'settings-save', ...e.done } })), 20);
+                        return e.post === 'never' ? never : { ok: true, status: 202, data: {} };
+                    }
+                    if (sent && e.get) return never;
+                    if (path.includes('/events')) return { ok: true, status: 200, data: { events: sent && e.event ? [{ id: 'new', message: e.event }] : [] } };
+                    return { ok: true, status: 200, data: { server: { state: e.slow && asked++ < 2 ? 'starting' : e.state } } };
+                };
+            })()`);
+            await page.click('#save-card-save');
+            await page.waitFor('!isOverlayVisible()', { timeoutMs: ending.within || 30_000, what: `the overlay to go after ${ending.how}` });
+            await assertUncovered();
+            const said = await page.eval('said');
+            assert(said.join('|') === ending.says, `after ${ending.how}, it said ${said.join('|')}`);
+            if (ending.shown) assert(await isShown(), `after ${ending.how}, the card is gone`);
+            else await cardGoes();
+            const titles = await page.eval('covers.map((c) => c.title)');
+            assert(titles[0] === (ending.stopped ? 'Creating backup…' : 'Stopping server…') && (!ending.last || titles.at(-1) === ending.last), `${ending.how}: ${titles.join(', ')}`);
+        }
+        // What was typed was never sent to the real panel
+        await page.eval(`document.querySelector('[name="max-players"]').value = '13'; document.querySelector('[name="max-players"]').dispatchEvent(new Event('input', { bubbles: true }))`);
+        await assertClean('the Properties page after a lost connection');
     });
 
     await run.step('saves the toggles', async () => {
@@ -485,6 +588,34 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await assertClean('the Settings page');
     });
 
+    await run.step('puts a star on every required field, and on no other', async () => {
+        const faults = [];
+        for (const path of ['edit', 'properties', 'backups']) {
+            await page.goto(`/servers/${id}/${path}`);
+            // The version has its own prompt, and can't be emptied
+            const [required, starred] = await page.eval(`[
+                [...document.querySelectorAll('main [required], .container [required]')].map((f) => f.id),
+                [...document.querySelectorAll('.required-star')].map((l) => l.htmlFor).filter((f) => f !== 'version-display'),
+            ].map((ids) => [...new Set(ids)].sort().join(', '))`);
+            if (required !== starred) faults.push(`${path}: needs ${required}, but the stars are on ${starred}`);
+            if (path === 'properties' ? required : !required) faults.push(`${path}: found ${required || 'no required fields'}`);
+        }
+        // The countdown is needed only while the schedule is on, and its star goes with it
+        const star = () => page.eval(`document.querySelector('label[for="countdownMinutes"]').checkVisibility()`);
+        const toggle = async (on) => {
+            await page.click('#scheduleEnabled');
+            await page.waitFor(`document.getElementById('scheduleEnabled').checked === ${on} && document.querySelector('.toast')`, { what: 'the schedule to change' });
+            await takeToasts();
+        };
+        const wasOn = await page.eval(`document.getElementById('scheduleEnabled').checked`);
+        if (await star() !== wasOn) faults.push('the countdown\'s star doesn\'t match the schedule');
+        await toggle(!wasOn);
+        if (await star() === wasOn) faults.push('the countdown\'s star didn\'t change with the schedule');
+        await toggle(wasOn);
+        assert(!faults.length, faults.join('; '));
+        await assertClean('the Backups page with its stars');
+    });
+
     await run.step('turns Save off while a required field is empty', async () => {
         const isOff = () => page.eval(`document.getElementById('save-card-save').disabled`);
         const faults = [];
@@ -517,6 +648,28 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await watchSaves();
         await openAdvanced();
         await checkFields(['#name', '#port', '#memory']);
+        // In a closed section, the card says which field it is
+        const says = () => page.eval(`[document.querySelector('.save-card-text .icon-label').textContent, document.getElementById('save-card-status').textContent].join('|')`);
+        const section = async (open) => {
+            await page.click('a[href="#advancedOptions"]');
+            await page.waitFor(`document.getElementById('advancedOptions').className === 'mt-3 collapse${open ? ' show' : ''}'`, { what: 'Advanced Options to move' });
+        };
+        await page.clear('#memory');
+        await cardComes();
+        const plain = 'You have unsaved changes.|You have unsaved changes.';
+        if (await says() !== plain) faults.push(`Memory in sight: ${await says()}`);
+        await section(false);
+        if (await says() !== 'Memory is required.|Memory is required.') faults.push(`Memory hidden: ${await says()}`);
+        await section(true);
+        if (await says() !== plain) faults.push(`Memory in sight again: ${await says()}`);
+        await section(false);
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        await page.type('#name', 'Changed');
+        await cardComes();
+        if (await says() !== plain) faults.push(`after Cancel: ${await says()}`);
+        await page.click('#save-card-cancel');
+        await cardGoes();
         // One empty field holds back the other parts too
         await page.type('#motd-input', 'Waiting');
         await cardComes();
