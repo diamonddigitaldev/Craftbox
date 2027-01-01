@@ -76,36 +76,12 @@
 
         var timer = setTimeout(function () {
             if (closed) return;
-            var container = document.querySelector('.toast-container');
-            if (!container) {
-                container = document.createElement('div');
-                container.className = 'toast-container position-fixed top-0 end-0 p-3';
-                container.style.zIndex = '1090';
-                document.body.appendChild(container);
-            }
-
-            toastEl = document.createElement('div');
-            toastEl.className = 'toast align-items-center text-bg-info border-0';
-            toastEl.setAttribute('role', 'status');
-
-            var wrapper = document.createElement('div');
-            wrapper.className = 'd-flex';
-
-            var body = document.createElement('div');
-            body.className = 'toast-body d-flex align-items-center gap-2';
-
             var spinner = document.createElement('span');
-            spinner.className = 'spinner-border spinner-border-sm flex-shrink-0';
+            spinner.className = 'spinner-border toast-spinner';
 
-            text = document.createElement('span');
-            text.className = 'icon-label';
-            text.textContent = message;
-
-            body.appendChild(spinner);
-            body.appendChild(text);
-            wrapper.appendChild(body);
-            toastEl.appendChild(wrapper);
-            container.appendChild(toastEl);
+            toastEl = addToast('info', spinner, message);
+            toastEl.setAttribute('role', 'status');
+            text = toastEl.querySelector('.toast-body');
 
             toast = new bootstrap.Toast(toastEl, { autohide: false });
             toast.show();

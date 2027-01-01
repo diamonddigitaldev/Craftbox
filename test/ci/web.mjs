@@ -24,7 +24,7 @@ await waitForPanel();
 
 const anon = createSession();
 const title = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&amp;/g, '&');
-const flash = (html) => /text-bg-danger[\s\S]*?class="icon-label">\s*([^<]+?)\s*</.exec(html)?.[1];
+const flash = (html) => /text-bg-danger[\s\S]*?class="toast-body">\s*([^<]+?)\s*</.exec(html)?.[1];
 const sidOf = (cookie) => /connect\.sid=([^;]+)/.exec(cookie)?.[1];
 
 console.log('Before setup');
@@ -282,7 +282,7 @@ if (CONTAINER) {
             const value = JSON.parse(row.json);
             value.expires = Date.now() - 1000;
             db.prepare('UPDATE sessions SET json = ? WHERE ID = ?').run(JSON.stringify(value), 'sess_' + process.argv[1]);
-            console.log('aged');`, sid]).trim();
+            console.log('aged');`, '--', sid]).trim();
         assert(out === 'aged', `could not age the session: ${out}`);
         assert((await stale.get('/dashboard')).location === '/login', 'expired session still signed in');
         const form = await stale.post('/account', { currentPassword: CI_USER.password, newUsername: 'renamed' });
