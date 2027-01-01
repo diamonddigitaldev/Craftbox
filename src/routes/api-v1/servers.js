@@ -24,7 +24,7 @@ const { logEvent } = require('../../utils/eventLogger');
 const { getEvents } = require('../../utils/eventLogger');
 const { getProcessMemory, getProcessCpu, getDirectorySize, getUptime, formatSize, formatUptime } = require('../../utils/resourceStats');
 const { clearStatsHistory, getStatsHistory } = require('../../utils/statsHistory');
-const { setServerIcon, resetServerIcon, removeServerIcon, getIconPath, copyDefaultIcon } = require('../../utils/serverIcon');
+const { DEFAULT_ICON_PATH, makeIcon, setServerIcon, resetServerIcon, removeServerIcon, getIconPath, copyDefaultIcon } = require('../../utils/serverIcon');
 const { writeServerProperties, writeEula, parseServerProperties, readLevelName, updateServerProperties } = require('../../mc/serverProperties');
 const { PROPERTY_META } = require('../../mc/propertyMeta');
 const { worldTypeFor, worldTypesFor } = require('../../mc/worldTypes');
@@ -224,8 +224,8 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
 
                 result = await apply();
             } catch (err) {
-                // The backup or the change itself failed, so nothing landed (a failed
-                // jar download rolls itself back) — put the server back as we found it.
+                // The backup or the change itself failed (a failed jar download rolls
+                // itself back) — put the server back as we found it.
                 log('error', `${operation} with restore point failed for ${id}: ${err.message}`);
                 logEvent(id, 'action', `Save failed: ${err.message}`, { initiatedBy }).catch(() => {});
                 try {
@@ -624,7 +624,7 @@ router.post('/servers/:id/upgrade-jar', async (req, res) => {
                 return res.status(400).json({ error: 'Invalid version format.' });
             }
             if (await isVersionDowngrade(type, server.version, targetVersion, server.id)) {
-                return res.status(400).json({ error: 'Version downgrades are not permitted.' });
+                return res.status(400).json({ error: 'Version downgrades aren\'t permitted.' });
             }
         }
     }
@@ -959,6 +959,10 @@ router.post('/servers/:id/advertisedip', async (req, res) => {
     }
 });
 
+// sharp throws on bytes it cannot decode — that's a client problem, not a
+// server fault.
+const isNotAnImage = (err) => /unsupported image|input buffer|input file/i.test(err.message || '');
+
 // Shared by the multipart route and the DGUP complete step, which synthesizes
 // an identical req.file — the response body is the same either way.
 const uploadIconHandler = async (req, res) => {
@@ -977,9 +981,7 @@ const uploadIconHandler = async (req, res) => {
         res.json({ success: true });
     } catch (err) {
         if (req.file) fs.unlink(req.file.path, () => {});
-        // sharp throws on bytes it cannot decode — that's a client problem,
-        // not a server fault.
-        if (/unsupported image|input buffer|input file/i.test(err.message || '')) {
+        if (isNotAnImage(err)) {
             log('warn', `Icon upload rejected ("${req.file?.originalname || 'unknown'}"): not a decodable image`);
             return res.status(400).json({ error: 'Not a valid image.' });
         }
@@ -992,8 +994,7 @@ const uploadIconHandler = async (req, res) => {
 router.post('/servers/:id/icon', multerShim(iconUpload.single('icon')), uploadIconHandler);
 
 // POST /servers/:id/icon/upload/{init,chunk,complete,cancel} — DGUP chunked icon upload
-router.use('/servers/:id/icon/upload', createDgupRouter({
-    routeKey: 'icon',
+const ICON_UPLOAD = {
     field: 'icon',
     fileMode: 'single',
     maxBytes: 20 * 1024 * 1024,
@@ -1004,7 +1005,8 @@ router.use('/servers/:id/icon/upload', createDgupRouter({
         const server = await findServer(req.params.id);
         return server ? null : { status: 404, error: 'Server not found.' };
     }
-}, uploadIconHandler));
+};
+router.use('/servers/:id/icon/upload', createDgupRouter({ ...ICON_UPLOAD, routeKey: 'icon' }, uploadIconHandler));
 
 // POST /servers/:id/icon/reset — Reset server icon to Craftbox default
 router.post('/servers/:id/icon/reset', async (req, res) => {
@@ -1063,17 +1065,23 @@ router.delete('/servers/:id/icon', async (req, res) => {
     }
 });
 
+const DEFAULT_MOTD = 'A Minecraft Server';
+
+// An MOTD as server.properties holds it, which older versions don't read as UTF-8
+function escapeMotd(motd) {
+    return String(motd).replace(/[^\x00-\x7F]/g, ch => {
+        const hex = ch.charCodeAt(0).toString(16).padStart(4, '0');
+        return '\\u' + hex;
+    });
+}
+
 // POST /servers/:id/motd — Update server MOTD
 router.post('/servers/:id/motd', async (req, res) => {
     try {
         const server = await loadServerOr404(req, res);
         if (!server) return;
 
-        const rawMotd = String(req.body.motd ?? 'A Minecraft Server');
-        const motd = rawMotd.replace(/[^\x00-\x7F]/g, ch => {
-            const hex = ch.charCodeAt(0).toString(16).padStart(4, '0');
-            return '\\u' + hex;
-        });
+        const motd = escapeMotd(req.body.motd ?? DEFAULT_MOTD);
         const serverDir = path.join(SERVERS_DIR, server.id);
         updateServerProperties(serverDir, { motd });
 
@@ -2355,13 +2363,91 @@ router.delete('/servers/:id', async (req, res) => {
     }
 });
 
-// POST /servers/:id/edit — Edit server settings (name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl)
-router.post('/servers/:id/edit', async (req, res) => {
+// The icon change sent with /edit: a picture, ready to be written, or 'default'
+// or 'none'. Undefined when there isn't one. Checked here so that a bad one is
+// refused before anything is stopped or saved.
+async function readIconChange(req) {
+    if (req.file) {
+        try {
+            return await makeIcon(req.file.path);
+        } catch (err) {
+            throw isNotAnImage(err) ? httpError(400, 'Not a valid image.') : err;
+        } finally {
+            fs.unlink(req.file.path, () => {});
+        }
+    }
+    const icon = req.body?.icon;
+    if (icon === undefined) return undefined;
+    if (icon !== 'default' && icon !== 'none') throw httpError(400, 'icon must be a PNG file, default or none.');
+    if (icon === 'default' && !fs.existsSync(DEFAULT_ICON_PATH)) throw httpError(500, 'Default icon not found.');
+    return icon;
+}
+
+// Shared by the plain route and the chunked upload's complete step, as the icon
+// route's handler is.
+const editServerHandler = async (req, res) => {
     const id = req.params.id;
+    let icon;
+    try {
+        icon = await readIconChange(req);
+    } catch (err) {
+        if (!err.status) log('error', `Failed to read the icon for ${id}: ${err.message}`);
+        return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to update server icon.' });
+    }
     const server = await loadServerOr404(req, res);
     if (!server) return;
 
-    const { name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, group } = req.body;
+    const { name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, group, motd } = req.body;
+
+    // Everything above has been checked by the time this runs. The MOTD and the
+    // icon are saved with the rest, so one backup and one restart cover them all.
+    const saveEdit = async (applyEdit, warnings) => {
+        const apply = async () => {
+            const result = await applyEdit();
+            try {
+                if (motd !== undefined) {
+                    updateServerProperties(path.join(SERVERS_DIR, id), { motd: escapeMotd(motd ?? DEFAULT_MOTD) });
+                    log('info', `Server "${server.name}" MOTD updated.`);
+                }
+                if (icon === 'default') resetServerIcon(id);
+                else if (icon === 'none') removeServerIcon(id);
+                else if (icon) await fs.promises.writeFile(getIconPath(id), icon);
+                if (icon) log('info', `Server "${server.name}" icon updated.`);
+            } catch (err) {
+                // The settings before it are saved by now
+                notifyDashboard(req);
+                throw httpError(500, `Not everything was saved. Reload the page to check. ${err.message}`);
+            }
+            return result;
+        };
+
+        // A backup taken after the save can't undo it — so when one is asked for,
+        // it is taken first and the edit is applied on the far side of it.
+        if (req.body.backup === true || req.body.backup === 'true') {
+            return runWithRestorePoint({
+                req, res, server,
+                label: 'Pre-edit backup',
+                operation: 'settings-save',
+                apply,
+                warnings
+            });
+        }
+
+        try {
+            const { versionChanged, jarChanged } = await apply();
+            notifyDashboard(req);
+            res.json({ success: true, server: publicServer(server), versionChanged, jarChanged, warnings });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message });
+        }
+    };
+
+    // The MOTD and the icon can be sent without the settings
+    const sent = (key) => req.body[key] !== undefined;
+    if ((sent('motd') || icon) && !['name', 'port', 'memory', 'javaArgs', 'gamemode', 'difficulty', 'levelType', 'seed',
+        'version', 'customJarUrl', 'group'].some(sent)) {
+        return saveEdit(async () => ({ versionChanged: false, jarChanged: false }), []);
+    }
 
     const trimmedName = String(name).trim();
     if (trimmedName.length < 1 || trimmedName.length > 50 || !/^[a-zA-Z0-9 _\-]+$/.test(trimmedName)) {
@@ -2419,20 +2505,27 @@ router.post('/servers/:id/edit', async (req, res) => {
         if (translated && translated !== fileLevelType) levelTypeStr = translated;
     }
 
+    const changesVersion = type !== 'custom' && newVersion && newVersion !== server.version;
+    if (changesVersion) {
+        if (!MC_VERSION_RE.test(newVersion)) {
+            return res.status(400).json({ error: 'Invalid version format.' });
+        }
+        try {
+            if (await isVersionDowngrade(type, server.version, newVersion, id)) {
+                return res.status(400).json({ error: 'Version downgrades aren\'t permitted.' });
+            }
+        } catch (err) {
+            return res.status(err.status || 500).json({ error: err.message });
+        }
+    }
+
     // Everything that mutates the server, deferred into one closure so the
     // backup path can run it only once a restore point exists. Throws
     // httpError; callers map that to a status code or a WebSocket failure.
     const applyEdit = async () => {
         let versionChanged = false;
 
-        if (type !== 'custom' && newVersion && newVersion !== server.version) {
-            if (!MC_VERSION_RE.test(newVersion)) {
-                throw httpError(400, 'Invalid version format.');
-            }
-            if (await isVersionDowngrade(type, server.version, newVersion, id)) {
-                throw httpError(400, 'Version downgrades are not permitted.');
-            }
-
+        if (changesVersion) {
             const proc = req.app.get('serverManager')?.getProcess(id);
             if (proc && !['stopped', 'crashed'].includes(proc.state)) {
                 throw httpError(409, 'Stop the server before changing the version.');
@@ -2492,6 +2585,10 @@ router.post('/servers/:id/edit', async (req, res) => {
             server.exitCode = current.exitCode;
             server.lastStarted = current.lastStarted;
             server.lastStopped = current.lastStopped;
+            // These have routes of their own, which can be used during a backup
+            for (const key of ['autoRestart', 'autoStart', 'statusPagePublic', 'advertisedIp', 'backupSchedule']) {
+                server[key] = current[key];
+            }
         }
 
         const previousGroup = server.group || null;
@@ -2540,26 +2637,14 @@ router.post('/servers/:id/edit', async (req, res) => {
         ? await portClashWarnings(portNum, { excludeId: id, serverIp: serverIpOf(id) })
         : [];
 
-    // A backup taken after the save can't undo it — so when one is asked for,
-    // it is taken first and the edit is applied on the far side of it.
-    if (req.body?.backup === true || req.body?.backup === 'true') {
-        return runWithRestorePoint({
-            req, res, server,
-            label: 'Pre-edit backup',
-            operation: 'settings-save',
-            apply: applyEdit,
-            warnings
-        });
-    }
+    return saveEdit(applyEdit, warnings);
+};
 
-    try {
-        const { versionChanged, jarChanged } = await applyEdit();
-        notifyDashboard(req);
-        res.json({ success: true, server: publicServer(server), versionChanged, jarChanged, warnings });
-    } catch (err) {
-        res.status(err.status || 500).json({ error: err.message });
-    }
-});
+// POST /servers/:id/edit — Edit server settings (name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, motd, icon)
+router.post('/servers/:id/edit', multerShim(iconUpload.single('icon')), editServerHandler);
+
+// POST /servers/:id/edit/upload/{init,chunk,complete,cancel} — the same, with a large icon sent in chunks
+router.use('/servers/:id/edit/upload', createDgupRouter({ ...ICON_UPLOAD, routeKey: 'edit-icon' }, editServerHandler));
 
 // POST /servers/:id/properties — Update server.properties
 // A partial update: a key left out of the body keeps its current value. That

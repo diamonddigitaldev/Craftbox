@@ -37,19 +37,25 @@ function copyDefaultIcon(serverId) {
 }
 
 /**
+ * Turn an uploaded picture into an icon: exactly 64x64, as Minecraft requires.
+ * @param {string} tempFilePath - Path to the uploaded temp file
+ * @returns {Promise<Buffer>}
+ */
+function makeIcon(tempFilePath) {
+    return sharp(tempFilePath)
+        .resize(64, 64, { fit: 'cover' })
+        .png()
+        .toBuffer();
+}
+
+/**
  * Process and save an uploaded icon for a server.
- * Resizes to exactly 64x64 PNG (Minecraft requirement).
  * @param {string} serverId
  * @param {string} tempFilePath - Path to the uploaded temp file
  * @returns {Promise<void>}
  */
 async function setServerIcon(serverId, tempFilePath) {
-    const dest = getIconPath(serverId);
-
-    await sharp(tempFilePath)
-        .resize(64, 64, { fit: 'cover' })
-        .png()
-        .toFile(dest);
+    await fs.promises.writeFile(getIconPath(serverId), await makeIcon(tempFilePath));
 }
 
 /**
@@ -77,6 +83,7 @@ module.exports = {
     getIconPath,
     hasIcon,
     copyDefaultIcon,
+    makeIcon,
     setServerIcon,
     resetServerIcon,
     removeServerIcon
