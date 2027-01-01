@@ -86,6 +86,7 @@ body {
 /* A Material icon is a word ("terminal") drawn as a picture, so selecting the
    text around it would copy that word too. Every image is an icon or a logo. */
 .material-icons-outlined,
+.material-icons-round,
 img {
     -webkit-user-select: none;
     user-select: none;
@@ -733,31 +734,100 @@ td > .material-icons-outlined {
 }
 
 /* ---- Toasts ---- */
-/* warning/info toasts have light backgrounds; the dark theme would otherwise
-   render .btn-close white and invisible, so undo the inversion. */
-.toast.text-bg-warning .btn-close,
-.toast.text-bg-info .btn-close {
-    filter: none;
+/* The same look and movement as Diamond Digital's desktop apps, kept narrow and
+   top right. A line of text and both icons are 24px tall, and everything sits
+   0.4375px low, so the browser rounds all three to whole pixels the same way. */
+.toast {
+    --bs-toast-spacing: 0.5rem;
+    --toast-edge: #0aa2c0;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: calc(0.625rem + 0.4375px) 1rem calc(0.625rem - 0.4375px);
+    border: 0;
+    border-left: 4px solid var(--toast-edge);
+    border-radius: 6px;
+    animation: toast-in var(--control-change) var(--control-ease);
 }
 
-.toast .btn-close {
-    --bs-btn-close-opacity: 1;
-    --bs-btn-close-hover-opacity: 1;
-}
+.toast.text-bg-warning { --toast-edge: #cc9a06; }
+.toast.text-bg-success { --toast-edge: #146c43; }
+.toast.text-bg-danger { --toast-edge: #b02a37; }
 
-.toast-container .toast {
-    animation: toast-slide-in 0.35s ease-out;
-}
-
-@keyframes toast-slide-in {
+@keyframes toast-in {
     from {
         opacity: 0;
-        transform: translateX(2rem);
+        transform: translateY(-8px);
     }
-    to {
-        opacity: 1;
-        transform: translateX(0);
+}
+
+/* Coming in is the animation above, in place of Bootstrap's own fade. */
+.toast.fade {
+    transition: none;
+}
+
+.toast.showing {
+    opacity: 1;
+}
+
+.toast.leaving {
+    opacity: 0;
+    transform: translateY(-8px);
+    transition: opacity var(--control-change) var(--control-ease),
+                transform var(--control-change) var(--control-ease);
+}
+
+/* The width holds the icon's place until its font has loaded. */
+.toast .material-icons-round {
+    flex-shrink: 0;
+    width: 18px;
+    overflow: hidden;
+    font-size: 18px;
+    line-height: 1.5rem;
+}
+
+.toast-spinner {
+    --bs-spinner-width: 18px;
+    --bs-spinner-height: 18px;
+    --bs-spinner-border-width: 0.2em;
+    flex-shrink: 0;
+}
+
+.toast-body {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    line-height: 1.5rem;
+    text-wrap: pretty;
+}
+
+@supports (text-box: trim-both cap alphabetic) {
+    .toast-body {
+        text-box: trim-both cap alphabetic;
+        padding-block: calc((1lh - 1cap) / 2) calc((1lh - 1cap) / 2 + 0.016px);
     }
+}
+
+.toast-close {
+    display: flex;
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    opacity: 0.7;
+    transition: opacity var(--control-press) ease;
+}
+
+.toast-close:hover,
+.toast-close:focus-visible {
+    opacity: 1;
+}
+
+.toast-close:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+    border-radius: 2px;
 }
 
 /* ---- Modpack Browser ---- */

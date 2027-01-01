@@ -107,9 +107,18 @@ document.querySelectorAll('.format-date[data-iso]').forEach(function (el) {
 });
 
 // Initialize Bootstrap toasts (auto-show flash messages)
+var TOAST_DELAY_MS = 4500;
 document.querySelectorAll('.toast').forEach(function (el) {
-    new bootstrap.Toast(el).show();
+    new bootstrap.Toast(el, { delay: TOAST_DELAY_MS }).show();
 });
+
+// Bootstrap marks a toast the same way as it comes and as it goes, so the one
+// that's going is marked here for app.css to slide out.
+document.addEventListener('hide.bs.toast', function (e) { e.target.classList.add('leaving'); });
+
+// Only toasts use this font. Fetched now, as a toast may be there to say the
+// panel can't be reached.
+document.fonts.load('18px "Material Icons Round"').catch(function () { /* the toast shows without its icon */ });
 
 // ── Flash toast (survives a navigation) ──
 // Use when a toast must be visible AFTER a reload / location change.
@@ -210,10 +219,32 @@ function iconLabel(text) {
 function showToast(message, type) {
     type = type || 'danger';
     var icons = { danger: 'error', success: 'check_circle', warning: 'warning', info: 'info' };
-    var icon = icons[type] || 'error';
-    // warning/info render dark text on a light background — match the X to the text
-    var btnClass = (type === 'warning' || type === 'info') ? 'btn-close' : 'btn-close btn-close-white';
+    var toastEl = addToast(type, toastIcon(icons[type] || 'error'), message);
 
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.title = 'Dismiss';
+    closeBtn.setAttribute('aria-label', 'Dismiss');
+    closeBtn.setAttribute('data-bs-dismiss', 'toast');
+    closeBtn.appendChild(toastIcon('close'));
+    toastEl.appendChild(closeBtn);
+
+    var toast = new bootstrap.Toast(toastEl, { delay: TOAST_DELAY_MS });
+    toastEl.addEventListener('hidden.bs.toast', function () { toastEl.remove(); });
+    toast.show();
+}
+
+function toastIcon(name) {
+    var el = document.createElement('span');
+    el.className = 'material-icons-round';
+    el.setAttribute('aria-hidden', 'true');
+    el.textContent = name;
+    return el;
+}
+
+// Puts a toast on the page, not showing yet. `lead` goes in front of the message.
+function addToast(type, lead, message) {
     var container = document.querySelector('.toast-container');
     if (!container) {
         container = document.createElement('div');
@@ -223,40 +254,17 @@ function showToast(message, type) {
     }
 
     var toastEl = document.createElement('div');
-    toastEl.className = 'toast align-items-center text-bg-' + type + ' border-0';
+    toastEl.className = 'toast text-bg-' + type;
     toastEl.setAttribute('role', 'alert');
 
-    var wrapper = document.createElement('div');
-    wrapper.className = 'd-flex';
-
     var body = document.createElement('div');
-    body.className = 'toast-body d-flex align-items-center gap-2';
+    body.className = 'toast-body';
+    body.textContent = message;
 
-    var iconEl = document.createElement('span');
-    iconEl.className = 'material-icons-outlined';
-    iconEl.style.fontSize = '1.25rem';
-    iconEl.textContent = icon;
-
-    var msgEl = document.createElement('span');
-    msgEl.className = 'icon-label';
-    msgEl.textContent = message;
-
-    body.appendChild(iconEl);
-    body.appendChild(msgEl);
-
-    var closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = btnClass + ' me-2 m-auto';
-    closeBtn.setAttribute('data-bs-dismiss', 'toast');
-
-    wrapper.appendChild(body);
-    wrapper.appendChild(closeBtn);
-    toastEl.appendChild(wrapper);
-
+    toastEl.appendChild(lead);
+    toastEl.appendChild(body);
     container.appendChild(toastEl);
-    var toast = new bootstrap.Toast(toastEl, { autohide: true, delay: 5000 });
-    toastEl.addEventListener('hidden.bs.toast', function () { toastEl.remove(); });
-    toast.show();
+    return toastEl;
 }
 
 // ── Closest-match search ──

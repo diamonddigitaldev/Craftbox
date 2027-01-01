@@ -77,7 +77,7 @@ if (signedIn && vanilla && fabric) {
     await run.step('leaves icons out of selected text', async () => {
         await page.goto('/dashboard');
         const { icons, names, selected } = await page.eval(`(() => {
-            const all = [...document.querySelectorAll('.material-icons-outlined, img')];
+            const all = [...document.querySelectorAll('.material-icons-outlined, .material-icons-round, img')];
             getSelection().selectAllChildren(document.body);
             return {
                 icons: all.filter((el) => getComputedStyle(el).userSelect !== 'none').map((el) => el.outerHTML),
@@ -90,6 +90,25 @@ if (signedIn && vanilla && fabric) {
         const copied = names.filter((name) => selected.includes(name));
         assert(copied.length === 0, `copied with the text: ${copied.join(', ')}`);
         assert(selected.includes('CI Browser Fabric'), 'the text around the icons can\'t be selected');
+    });
+
+    await run.step('draws its own toasts like the scripts\' ones', async () => {
+        assert(await page.goto('/dashboard/groups/no-such-group') === '/dashboard', 'a missing group didn\'t go to the dashboard');
+        const [drawn, made] = await page.eval(`(async () => {
+            const first = document.querySelector('.toast.text-bg-danger.show');
+            if (!first) throw new Error('no toast for a missing group');
+            showToast(first.querySelector('.toast-body').textContent, 'danger');
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            const toasts = [...document.querySelectorAll('.toast')];
+            return toasts.map((toast) => JSON.stringify([toast, ...toast.querySelectorAll('*')].map((el) => {
+                const { width, height } = el.getBoundingClientRect();
+                return [el.tagName, [...el.classList].sort().join(' '), el.getAttribute('role'), el.ariaLabel, width, height];
+            })));
+        })()`);
+        assert(drawn === made, `the page's: ${drawn}\nthe script's: ${made}`);
+        await page.eval(`document.querySelectorAll('.toast-close').forEach((button) => button.click())`);
+        await page.waitFor(`!document.querySelector('.toast.show')`, { what: 'both toasts to go' });
+        await assertClean('the dashboard after its toasts');
     });
 
     console.log('Flows');
