@@ -165,38 +165,20 @@
         filled: true,
         saved: 'MOTD saved.',
         backup: true,
-        save: async function (withBackup) {
+        what: 'MOTD',
+        values: function () {
             var lines = input.value.split('\n');
             var val1 = escapeNonAscii(lines[0] || '');
             var val2 = escapeNonAscii(lines[1] || '');
-            var body = { motd: val1 + (val2 ? '\\n' + val2 : '') };
-            var result = withBackup ? await saveWithBackup(body) : await saveAlone(body);
-            // Started again with the new one already, unless it says otherwise
-            if (!withBackup) result.needsRestart = true;
+            return { motd: val1 + (val2 ? '\\n' + val2 : '') };
+        },
+        save: async function () {
+            var res = await apiFetch('/api/v1/servers/' + serverId + '/motd', { method: 'POST', body: this.values() });
+            var result = saveCard.result(res, 'Failed to save MOTD.');
+            result.needsRestart = true;
             return result;
         }
     });
-
-    async function saveAlone(body, limited) {
-        var request = apiFetch('/api/v1/servers/' + serverId + '/motd', { method: 'POST', body: body });
-        return saveCard.result(await (limited ? limited(request) : request), 'Failed to save MOTD.');
-    }
-
-    // The MOTD is one of the server's properties, and their route can make a
-    // backup first. It only changes lines the file has, so a file with no MOTD
-    // gets it from the MOTD's own route.
-    async function saveWithBackup(body) {
-        var result = await saveCard.saveWithBackup(serverId, '/api/v1/servers/' + serverId + '/properties', body, 'MOTD', 'Failed to save MOTD.');
-        if (!result.ok) return result;
-        var file = await saveCard.answer(apiFetch('/api/v1/servers/' + serverId + '/file?path=server.properties'));
-        var content = file.data && file.data.file && file.data.file.content;
-        if (typeof content === 'string' && /^\s*motd\s*=/m.test(content)) return result;
-        await saveCard.serverReady(serverId);
-        var alone = await saveAlone(body, saveCard.answer);
-        if (!alone.ok) return alone;
-        result.needsRestart = true;
-        return result;
-    }
 
     // ── Obfuscated text animation ──
     var obfChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';

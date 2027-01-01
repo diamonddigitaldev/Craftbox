@@ -11,24 +11,36 @@
     saveCard.afterSave = function (results, returnFocus) {
         if (results.some(function (r) { return !r.backedUp; })) offerRestart(returnFocus);
     };
+    saveCard.saveBehindBackup = function () {
+        return saveProperties(function (body) {
+            body.backup = true;
+            return saveCard.saveWithBackup(serverId, function () {
+                return apiFetch(url, { method: 'POST', body: body });
+            }, 'properties', 'Failed to save properties.');
+        });
+    };
     saveCard.add({
         fields: fields,
         saved: 'Properties saved.',
         // The limits are only hints here, as a server may accept more
         validate: false,
         backup: true,
-        save: async function (withBackup) {
-            var body = {};
-            fields.forEach(function (field) {
-                body[field.name] = field.type === 'checkbox' ? String(field.checked) : field.value;
+        save: function () {
+            return saveProperties(async function (body) {
+                return saveCard.result(await apiFetch(url, { method: 'POST', body: body }), 'Failed to save properties.');
             });
-            // This endpoint's own flag, never a property
-            body.backup = false;
-            var result = withBackup
-                ? await saveCard.saveWithBackup(serverId, url, body, 'properties', 'Failed to save properties.')
-                : saveCard.result(await apiFetch(url, { method: 'POST', body: body }), 'Failed to save properties.');
-            if (result.ok && body['server-port']) showServerFacts({ port: body['server-port'] });
-            return result;
         }
     });
+
+    async function saveProperties(send) {
+        var body = {};
+        fields.forEach(function (field) {
+            body[field.name] = field.type === 'checkbox' ? String(field.checked) : field.value;
+        });
+        // This endpoint's own flag, never a property
+        body.backup = false;
+        var result = await send(body);
+        if (result.ok && body['server-port']) showServerFacts({ port: body['server-port'] });
+        return result;
+    }
 })();

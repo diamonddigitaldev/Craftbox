@@ -203,13 +203,13 @@ const _gate = 'stopped crashed'; %>
                         <div class="card-body p-4 text-center">
                             <h6 class="mb-3">Server Icon</h6>
                             <div class="d-inline-block position-relative mb-3" id="icon-drop-zone"
-                                data-server-id="<%= server.id %>">
+                                data-server-id="<%= server.id %>" data-default-icon="/img/craftbox-icon-64.png">
                                 <div class="icon-drop-area border rounded"
                                     style="width: 128px; height: 128px; overflow: hidden; background: #1a1a2e; cursor: pointer;">
                                     <img id="icon-preview" <% if (hasIcon) { %>src="/api/v1/servers/<%= server.id %>/icon"
                                         <% } %>
                                             alt="Server icon" width="128" height="128"
-                                            style="image-rendering: pixelated; display: none;">
+                                            style="image-rendering: pixelated; object-fit: cover; display: none;">
                                             <div id="icon-placeholder"
                                                 class="d-flex flex-column align-items-center justify-content-center text-body-secondary"
                                                 style="width: 128px; height: 128px;">
@@ -226,6 +226,7 @@ const _gate = 'stopped crashed'; %>
                                     <span class="material-icons-outlined" style="font-size: 0.875rem;">close</span>
                                 </button>
                                 <input type="file" id="icon-upload" accept="image/png" class="d-none">
+                                <input type="hidden" id="icon-change" value="" autocomplete="off">
                             </div>
                             <div class="d-flex gap-2 justify-content-center mb-2">
                                 <button type="button"
@@ -238,7 +239,7 @@ const _gate = 'stopped crashed'; %>
                             <p class="text-body-secondary mb-0" style="font-size: 0.8rem;">
                                 Shown in the Minecraft server list. PNG, up to 20 MB, resized to 64&times;64.
                             </p>
-                            <div id="icon-status" class="mt-2 small"></div>
+                            <div id="icon-status" class="mt-2 small text-danger" role="status"></div>
                         </div>
                     </div>
 

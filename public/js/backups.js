@@ -391,26 +391,15 @@
     var scheduleToggle = document.getElementById('scheduleEnabled');
     var scheduleSettings = document.getElementById('schedule-settings');
 
-    if (scheduleToggle) {
-        scheduleToggle.addEventListener('change', async function () {
-            var enabled = scheduleToggle.checked;
-            if (scheduleSettings) scheduleSettings.classList.toggle('d-none', !enabled);
-
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-schedule', {
-                method: 'POST',
-                body: { enabled: enabled }
-            });
-            if (res.ok) {
-                updateNextBackup(res.data && res.data.nextBackupAt);
-                showToast('Scheduled backups ' + (enabled ? 'enabled.' : 'disabled.'), 'success');
-            } else {
-                scheduleToggle.checked = !enabled;
-                if (scheduleSettings) scheduleSettings.classList.toggle('d-none', enabled);
-                saveCard.check();
-                showToast((res.data && (res.data.message || res.data.error)) || 'Failed to update schedule.', 'danger');
-            }
-        });
+    // Shows its fields at once, and the save card saves it
+    function showSchedule() {
+        scheduleSettings.classList.toggle('d-none', !scheduleToggle.checked);
     }
+    scheduleToggle.addEventListener('change', showSchedule);
+    // A browser can keep the switch as it was before a reload, and may only put
+    // it back once the page has loaded
+    showSchedule();
+    window.addEventListener('pageshow', showSchedule);
 
     // ── Saving the schedule and the retention policy ──
     function number(id) {
@@ -422,8 +411,8 @@
         var res = await apiFetch('/api/v1/servers/' + serverId);
         var schedule = res.ok && res.data.server.backupSchedule;
         if (!schedule) return;
-        scheduleToggle.checked = !!schedule.enabled;
-        scheduleSettings.classList.toggle('d-none', !schedule.enabled);
+        saveCard.refresh(scheduleToggle, !!schedule.enabled);
+        showSchedule();
         // The API takes any number of hours, so the list may not have it
         var list = document.getElementById('intervalHours');
         var hours = String(schedule.intervalHours || '');
@@ -437,24 +426,25 @@
     }
 
     saveCard.allSaved = 'Backup settings saved.';
-    saveCard.add({
-        fields: document.querySelectorAll('#intervalHours, #countdownMinutes'),
-        saved: 'Backup schedule saved.',
-        // Hidden while scheduled backups are off
-        active: function () { return scheduleToggle.checked; },
+    var schedulePart = {
+        fields: document.querySelectorAll('#scheduleEnabled, #intervalHours, #countdownMinutes'),
+        // The others are hidden while scheduled backups are off
+        active: function (field) { return field === scheduleToggle || scheduleToggle.checked; },
         save: async function () {
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-schedule', {
-                method: 'POST',
-                body: {
-                    enabled: scheduleToggle.checked,
-                    intervalHours: number('intervalHours'),
-                    countdownMinutes: number('countdownMinutes')
-                }
-            });
+            var on = scheduleToggle.checked;
+            schedulePart.saved = !saveCard.changed(scheduleToggle) ? 'Backup schedule saved.'
+                : 'Scheduled backups ' + (on ? 'enabled.' : 'disabled.');
+            var body = { enabled: on };
+            if (on) {
+                body.intervalHours = number('intervalHours');
+                body.countdownMinutes = number('countdownMinutes');
+            }
+            var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-schedule', { method: 'POST', body: body });
             if (res.ok) updateNextBackup(res.data && res.data.nextBackupAt);
             return saveCard.result(res, 'Failed to save schedule.');
         }
-    });
+    };
+    saveCard.add(schedulePart);
     saveCard.add({
         fields: document.querySelectorAll('#retentionCount, #retentionDays'),
         saved: 'Backup retention saved.',

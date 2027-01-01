@@ -2,7 +2,7 @@
 // Settings and Backups. Used by browser.mjs, on a stopped vanilla server with
 // the page signed in.
 
-import { assert, assertStatus, sleep } from './lib.mjs';
+import { assert, assertStatus, sleep, makePng, pngSize } from './lib.mjs';
 
 export async function savingSteps({ run, page, api, server: { id, name }, pageProblems }) {
     const readFile = async (path) => (await api('GET', `/servers/${id}/file?path=${encodeURIComponent(path)}`)).body?.file?.content;
@@ -34,14 +34,17 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
     const watchSaves = (...fail) => page.eval(`(() => {
         window.savedTo = [];
         window.realFetch ??= window.apiFetch;
-        window.apiFetch = (path, options) => {
-            if (options?.method !== 'POST') return realFetch(path, options);
+        window.realUpload ??= window.uploadFile;
+        const send = (path, real) => {
             savedTo.push(path.split('/').pop());
             if (${JSON.stringify(fail)}.includes(path.split('/').pop())) {
                 return Promise.resolve({ ok: false, status: 500, data: { error: 'No, says the test.' } });
             }
-            return realFetch(path, options);
+            return real();
         };
+        window.apiFetch = (path, options) => (['POST', 'DELETE'].includes(options?.method)
+            ? send(path, () => realFetch(path, options)) : realFetch(path, options));
+        window.uploadFile = (path, ...rest) => send(path, () => realUpload(path, ...rest));
     })()`);
     const assertSavedTo = async (...want) => {
         const got = await page.eval('savedTo');
@@ -59,6 +62,21 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         };
     })()`);
     const assertUncovered = async () => assert(await page.eval(`!isOverlayVisible() && !document.querySelector('[inert]')`), 'the page is still covered');
+
+    const setSchedule = async (on) => {
+        await page.click('#scheduleEnabled');
+        await cardComes();
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to save' });
+        await cardGoes();
+        await takeToasts();
+        assert((await getServer()).backupSchedule.enabled === on, `the schedule isn't ${on ? 'on' : 'off'}`);
+    };
+
+    const openAdvanced = async () => {
+        await page.click('a[href="#advancedOptions"]');
+        await page.waitFor(`document.getElementById('advancedOptions').classList.contains('show')`, { what: 'Advanced Options to open' });
+    };
 
     const editor = `/servers/${id}/edit-file?path=ci-dir/notes.txt`;
     const seedFile = async (content) => assertStatus(
@@ -339,35 +357,202 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await cardGoes();
         assert(!await page.eval(`document.querySelector('[name="pvp"]').checked`), 'Cancel left the toggle on');
 
+        await assertClean('the Properties toggles');
+    });
+
+    await run.step('saves the switches on Settings', async () => {
         await page.goto(`/servers/${id}/edit`);
         const line = () => page.eval(`document.getElementById('statusPagePublic-help').innerText.trim()`);
-        for (const toggle of ['autoRestart', 'autoStart', 'statusPagePublic']) {
-            const before = (await getServer())[toggle];
+        const isOn = (toggle) => page.eval(`document.getElementById('${toggle}').checked`);
+        for (const [toggle, path, label] of [['autoRestart', 'autorestart', 'Auto-restart'], ['autoStart', 'autostart', 'Auto-start'],
+            ['statusPagePublic', 'statuspublic', 'Public status page']]) {
+            const before = !!(await getServer())[toggle];
+            await watchSaves(path);
             await page.click(`#${toggle}`);
-            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: `${toggle} to save` });
+            await cardComes();
+            await page.click('#save-card-cancel');
+            await cardGoes();
+            assert(await isOn(toggle) === before, `Cancel left ${toggle} changed`);
+            await assertSavedTo();
+            await page.click(`#${toggle}`);
+            await cardComes();
+            await page.click('#save-card-save');
+            await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+            await assertToasts('No, says the test.');
+            assert(await isShown() && await isOn(toggle) === !before, `the failed save lost ${toggle}`);
+            await watchSaves();
+            await page.click('#save-card-save');
+            await cardGoes();
+            await assertSavedTo(path);
+            await assertToasts(`${label} ${before ? 'disabled' : 'enabled'}.`);
             const after = await getServer();
             assert(!!after[toggle] === !before, `${toggle} was ${before}, now ${after[toggle]}`);
             assert(await line() === (after.statusPagePublic ? 'Anyone can see this server on the status page.' : 'Only people with the direct link can see it.'),
                 `the status page is ${after.statusPagePublic ? 'public' : 'unlisted'}, but it says: ${await line()}`);
-            await takeToasts();
         }
-        assert(!await isShown(), 'a toggle that saves at once brought up the save card');
 
-        // On, then off again, each read back from a fresh load of the page
-        for (const on of [true, false]) {
-            await page.goto(`/servers/${id}/backups`);
-            await page.click('#scheduleEnabled');
-            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to save' });
-            await page.goto(`/servers/${id}/backups`);
-            assert(await page.eval(`document.getElementById('scheduleEnabled').checked`) === on, `the schedule isn't ${on ? 'on' : 'off'}`);
-        }
-        await assertClean('the toggles');
+        // Changed elsewhere meanwhile, a switch left alone here isn't put back
+        const { autoRestart } = await getServer();
+        assertStatus(await api('POST', `/servers/${id}/autorestart`, { enabled: !autoRestart }), 200, 'auto-restart from elsewhere');
+        await page.type('#seed', 'beside a switch');
+        await page.click('#autoStart');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await assertSavedTo('statuspublic', 'edit', 'autostart');
+        assert((await getServer()).autoRestart === !autoRestart, 'the save put back a switch that was changed elsewhere');
+        await takeToasts();
+
+        // A switch alone is enough to ask before leaving
+        await page.click('#autoStart');
+        await cardComes();
+        assert(await page.eval(`!dispatchEvent(new Event('beforeunload', { cancelable: true }))`), 'the page can be left with a switch unsaved');
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        page.takeProblems();
+        await assertClean('the switches');
     });
 
-    const openAdvanced = async () => {
-        await page.click('a[href="#advancedOptions"]');
-        await page.waitFor(`document.getElementById('advancedOptions').classList.contains('show')`, { what: 'Advanced Options to open' });
+    // As picked in the browser's own window
+    const pickIcon = (name, type, base64) => page.eval(`(() => {
+        const files = new DataTransfer();
+        files.items.add(new File([Uint8Array.from(atob('${base64}'), (c) => c.charCodeAt(0))], '${name}', { type: '${type}' }));
+        const input = document.getElementById('icon-upload');
+        input.files = files.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    const png = (width, height) => makePng(width, height).toString('base64');
+    // The icon the panel has, or null
+    const savedIcon = async () => {
+        const base64 = await page.eval(`(async () => {
+            const res = await fetch('/api/v1/servers/${id}/icon', { cache: 'no-store' });
+            if (!res.ok) return null;
+            return btoa(String.fromCharCode(...new Uint8Array(await res.arrayBuffer())));
+        })()`);
+        return base64 && Buffer.from(base64, 'base64');
     };
+    const iconShown = () => page.eval(`((i) => (i.style.display === 'none' ? 'none' : i.getAttribute('src')))(document.getElementById('icon-preview'))`);
+    const iconBecomes = (test, what) => page.waitFor(`((i, src) => ${test})(document.getElementById('icon-preview').style.display, document.getElementById('icon-preview').getAttribute('src') || '')`, { what });
+
+    await run.step('saves the server icon', async () => {
+        assertStatus(await api('POST', `/servers/${id}/icon/reset`), 200, 'start from the default icon');
+        await page.goto(`/servers/${id}/edit`);
+        await page.eval('window.offers = 0; window.offerRestart = () => { offers++; }');
+        await iconBecomes(`i === 'block'`, 'the icon');
+        const first = await iconShown();
+        const error = () => page.eval(`document.getElementById('icon-status').textContent`);
+
+        // Refused as they're picked
+        for (const [file, type, base64, says] of [['photo.jpg', 'image/jpeg', 'AAAA', 'Only PNG files are allowed.'],
+            ['broken.png', 'image/png', 'AAAA', 'Not a valid image.']]) {
+            await pickIcon(file, type, base64);
+            await page.waitFor(`document.getElementById('icon-status').textContent === ${JSON.stringify(says)}`, { what: `${file} to be refused` });
+            assert(!await isShown() && await iconShown() === first, `${file} changed the icon`);
+        }
+
+        const remove = [() => page.click('#icon-delete-btn'), `i === 'none'`, 'Icon removed.', 'icon'];
+        const pick = [() => pickIcon('wide.png', 'image/png', png(300, 120)), `i === 'block' && src.startsWith('data:image/png')`, 'Icon updated.', 'icon'];
+        const reset = [() => page.click('#icon-reset-btn'), `i === 'block' && src.startsWith('/img/')`, 'Icon reset to default.', 'reset'];
+        let was = first;
+        for (const [change, shows, toast, path] of [remove, pick, reset]) {
+            const before = await savedIcon();
+            await watchSaves(path);
+            await change();
+            await cardComes();
+            await iconBecomes(shows, `the preview for "${toast}"`);
+            assert(await error() === '', `it still says: ${await error()}`);
+            await page.click('#save-card-cancel');
+            await cardGoes();
+            await page.waitFor(`((i) => (i.style.display === 'none' ? 'none' : i.getAttribute('src')))(document.getElementById('icon-preview')) === ${JSON.stringify(was)}`, { what: 'the old icon after Cancel' });
+            await assertSavedTo();
+            await change();
+            await cardComes();
+            await page.click('#save-card-save');
+            await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+            await assertToasts('No, says the test.');
+            assert(await isShown(), 'the failed save lost the icon');
+            await iconBecomes(shows, 'the preview after a failed save');
+            assert(String(await savedIcon()) === String(before), 'the icon changed without a save');
+            const offers = await page.eval('offers');
+            await watchSaves();
+            await page.click('#save-card-save');
+            await cardGoes();
+            await assertSavedTo(path);
+            await assertToasts(toast);
+            assert(await page.eval('offers') === offers + 1, `${await page.eval('offers') - offers} restarts offered for "${toast}"`);
+            was = await iconShown();
+            const saved = await savedIcon();
+            if (toast === 'Icon removed.') assert(saved === null, 'the icon is still there');
+            else assert(JSON.stringify(pngSize(saved)) === JSON.stringify({ width: 64, height: 64 }), 'the saved icon isn\'t 64x64');
+        }
+        page.takeProblems();
+        await assertClean('the server icon');
+    });
+
+    await run.step('says why a large icon was refused', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        // The first answer is that an earlier try is still being worked on
+        await page.eval(`{ const real = window.apiFetch; window.completes = 0; window.apiFetch = (path, options) => {
+            if (!path.endsWith('/edit/upload/complete')) return real(path, options);
+            return Promise.resolve({ ok: false, status: 409, data: completes++ ? { error: 'Refused, says the test.' }
+                : { error: 'Completion already in progress.', code: 'completing' } }); }; }`);
+        await page.eval(`(() => {
+            const files = new DataTransfer();
+            files.items.add(new File([Uint8Array.from(atob('${png(64, 64)}'), (c) => c.charCodeAt(0)), new Uint8Array(6 * 1024 * 1024)], 'large.png', { type: 'image/png' }));
+            const input = document.getElementById('icon-upload');
+            input.files = files.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { timeoutMs: 15_000, what: 'the reason' });
+        await assertToasts('Refused, says the test.');
+        assert(await page.eval('completes') === 2, `${await page.eval('completes')} tries`);
+        await assertUncovered();
+        await page.click('#save-card-cancel');
+        await cardGoes();
+    });
+
+    await run.step('offers a restart only for what a running server reads when it starts', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await page.eval('window.offers = 0; window.offerRestart = () => { offers++; }');
+        await openAdvanced();
+        const saveIt = async (what, wanted) => {
+            const before = await page.eval('offers');
+            await cardComes();
+            await page.press('s', { ctrl: true });
+            await cardGoes();
+            const offers = await page.eval('offers') - before;
+            assert(offers === wanted, `${offers} restarts offered after ${what}`);
+        };
+        const other = (selector) => page.eval(`((list) => { list.value = [...list.options].find((o) => !o.selected && !o.disabled).value;
+            list.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('${selector}'))`);
+        const was = await getServer();
+        for (const [field, text, wanted] of [['#name', `${name} 3`, 0], ['#name', name, 0], ['#group', 'CI Restart', 0], ['#group', ' ', 0],
+            ['#advertisedIp', 'quiet.example.com', 0], ['#advertisedIp', ' ', 0],
+            ['#port', '25997', 1], ['#port', String(was.port), 1], ['#memory', '1100', 1], ['#memory', String(was.memory), 1],
+            ['#javaArgs', '-Dci=2', 1], ['#seed', 'offered', 1], ['#motd-input', 'Offered', 1]]) {
+            await page.type(field, text);
+            await saveIt(`${field} "${text}"`, wanted);
+        }
+        for (const toggle of ['autoRestart', 'autoStart', 'statusPagePublic']) {
+            await page.click(`#${toggle}`);
+            await saveIt(toggle, 0);
+        }
+        for (const list of ['#gamemode', '#difficulty', '#levelType']) {
+            await other(list);
+            await saveIt(list, 1);
+        }
+        // One of each is one restart
+        await page.type('#group', 'CI Both');
+        await page.type('#seed', 'both');
+        await page.click('#autoStart');
+        await saveIt('a mix', 1);
+        assertStatus(await api('POST', `/servers/${id}/group`, { group: was.group || '' }), 200, 'put the group back');
+        await takeToasts();
+        await assertClean('the Settings page after many saves');
+    });
 
     await run.step('saves everything changed on Settings at once', async () => {
         await page.goto(`/servers/${id}/edit`);
@@ -547,7 +732,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await page.click('#saveBackup');
         await page.click('#save-card-save');
         await cardGoes(120_000);
-        await assertSavedTo('properties', 'advertisedip');
+        await assertSavedTo('edit', 'advertisedip');
 
         // The MOTD alone is saved behind one too
         await page.type('#motd-input', 'Line one\nLíne two');
@@ -557,6 +742,46 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await cardGoes(120_000);
         assert((await listBackups()).length === before + 3, 'no backup before the MOTD');
         assert(await property('motd') === 'Line one\\nL\\u00edne two', `MOTD ${await property('motd')}`);
+
+        // The icon alone, then with everything else a restart is for, in one go
+        await takeToasts();
+        await pickIcon('tall.png', 'image/png', png(90, 400));
+        await cardComes();
+        assert(await offered(), 'no backup is offered for the icon');
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await cardGoes(120_000);
+        await assertToasts('Backup created and icon saved.');
+        assert(JSON.stringify(pngSize(await savedIcon())) === JSON.stringify({ width: 64, height: 64 }), 'the icon wasn\'t saved');
+        await watchSaves();
+        await page.type('#seed', 'all at once');
+        await page.type('#motd-input', 'All at once');
+        await page.click('#icon-delete-btn');
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await cardGoes(120_000);
+        await assertSavedTo('edit');
+        await assertToasts('Backup created and settings saved.');
+        assert((await listBackups()).length === before + 5, `${(await listBackups()).length - before} backups, not 5`);
+        assert((await getServer()).seed === 'all at once' && await property('motd') === 'All at once' && await savedIcon() === null,
+            'not everything was saved behind the backup');
+
+        // Refused, all of it stays on the card
+        await watchSaves('edit');
+        await page.type('#motd-input', 'Refused');
+        await page.click('#icon-reset-btn');
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+        await assertToasts('No, says the test.');
+        assert(await isShown() && await value('#motd-input') === 'Refused' && (await iconShown()).startsWith('/img/'), 'the failed save lost changes');
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        await watchSaves();
+        // No icon, which the panel answers with a 404
+        page.takeProblems();
 
         // Also when the file has no line for it yet
         const without = (await readFile('server.properties')).replace(/^motd=.*\r?\n/m, '');
@@ -604,14 +829,14 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         const star = () => page.eval(`document.querySelector('label[for="countdownMinutes"]').checkVisibility()`);
         const toggle = async (on) => {
             await page.click('#scheduleEnabled');
-            await page.waitFor(`document.getElementById('scheduleEnabled').checked === ${on} && document.querySelector('.toast')`, { what: 'the schedule to change' });
-            await takeToasts();
+            assert(await page.eval(`document.getElementById('scheduleEnabled').checked`) === on, `the schedule isn't ${on ? 'on' : 'off'}`);
         };
         const wasOn = await page.eval(`document.getElementById('scheduleEnabled').checked`);
         if (await star() !== wasOn) faults.push('the countdown\'s star doesn\'t match the schedule');
         await toggle(!wasOn);
         if (await star() === wasOn) faults.push('the countdown\'s star didn\'t change with the schedule');
         await toggle(wasOn);
+        await cardGoes();
         assert(!faults.length, faults.join('; '));
         await assertClean('the Backups page with its stars');
     });
@@ -692,9 +917,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await watchSaves();
         await checkFields(['#retentionCount', '#retentionDays']);
         await assertSavedTo();
-        await page.click('#scheduleEnabled');
-        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn on' });
-        await takeToasts();
+        await setSchedule(true);
         await watchSaves();
         await checkFields(['#countdownMinutes']);
         await assertSavedTo();
@@ -725,10 +948,12 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await cardComes();
         if (!await isOff()) faults.push('an empty countdown could be saved');
         await page.click('#scheduleEnabled');
-        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn off' });
         if (await isOff()) faults.push('a hidden field turned Save off');
-        await page.click('#save-card-cancel');
+        // Saved as off, whatever the hidden field holds
+        await page.click('#save-card-save');
         await cardGoes();
+        await assertSavedTo('backup-schedule', 'backup-retention');
+        if ((await getServer()).backupSchedule.enabled) faults.push('the schedule is still on');
         assert(faults.length === 0, faults.join('; '));
         await assertClean('pages with a required field empty');
     });
@@ -791,9 +1016,34 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await assertSavedTo('backup-retention');
         await assertToasts('Backup retention saved.');
 
-        await page.click('#scheduleEnabled');
-        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn on' });
-        await takeToasts();
+        // Both ways, each read back from a fresh load of the page
+        const next = () => page.eval(`document.getElementById('next-backup-text').textContent.trim()`);
+        for (const on of [true, false, true]) {
+            const before = await next();
+            const fields = () => page.eval(`document.getElementById('intervalHours').checkVisibility()`);
+            await watchSaves('backup-schedule');
+            await page.click('#scheduleEnabled');
+            await cardComes();
+            assert(await fields() === on, `the fields are ${on ? 'hidden' : 'shown'} with the schedule ${on ? 'on' : 'off'}`);
+            await page.click('#save-card-cancel');
+            await cardGoes();
+            assert(await fields() === !on && await page.eval(`document.getElementById('scheduleEnabled').checked`) === !on, 'Cancel left the schedule changed');
+            await assertSavedTo();
+            await page.click('#scheduleEnabled');
+            await cardComes();
+            await page.click('#save-card-save');
+            await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+            await takeToasts();
+            assert(await isShown() && await fields() === on, 'the failed save lost the switch');
+            assert(await next() === before, 'the next backup changed before the schedule was saved');
+            await watchSaves();
+            await page.click('#save-card-save');
+            await cardGoes();
+            await assertToasts(`Scheduled backups ${on ? 'enabled' : 'disabled'}.`);
+            assert(/Next backup/.test(await next()) === on, `with the schedule ${on ? 'on' : 'off'}: ${await next()}`);
+            await page.goto(`/servers/${id}/backups`);
+            assert(await page.eval(`document.getElementById('scheduleEnabled').checked`) === on, `the schedule isn't ${on ? 'on' : 'off'}`);
+        }
         await watchSaves();
         await page.type('#countdownMinutes', '9');
         await page.type('#retentionDays', '30');
@@ -805,8 +1055,18 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await page.goto(`/servers/${id}/backups`);
         const now = await page.eval(`['countdownMinutes', 'retentionCount', 'retentionDays'].map((f) => document.getElementById(f).value).join()`);
         assert(now === '9,3,30', `the page now has ${now}`);
-        await page.click('#scheduleEnabled');
-        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn off' });
+        await setSchedule(false);
+        page.takeProblems();
+        await assertClean('the Backups page');
+    });
+
+    await run.step('keeps a backup interval that isn\'t in the list', async () => {
+        assertStatus(await api('POST', `/servers/${id}/backup-schedule`, { enabled: false, intervalHours: 168 }), 200, 'set a week');
+        await page.goto(`/servers/${id}/backups`);
+        await setSchedule(true);
+        const { intervalHours } = (await getServer()).backupSchedule;
+        assert(intervalHours === 168, `turned on, it's every ${intervalHours} hours`);
+        assertStatus(await api('POST', `/servers/${id}/backup-schedule`, { enabled: false, intervalHours: 24 }), 200, 'put it back');
         await assertClean('the Backups page');
     });
 

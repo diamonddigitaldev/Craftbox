@@ -51,30 +51,53 @@ function _busyButton(form, label) {
     var fields = ['name', 'port', 'gamemode', 'difficulty', 'levelType', 'seed', 'memory', 'javaArgs', 'group']
         .map(function (id) { return document.getElementById(id); });
     var url = '/api/v1/servers/' + serverId + '/edit';
+    // What a running server only reads when it starts. The name and the group
+    // are Craftbox's own.
+    var needRestart = ['port', 'gamemode', 'difficulty', 'levelType', 'seed', 'memory', 'javaArgs'];
 
     saveCard.allSaved = 'Settings saved.';
     saveCard.afterSave = function (results, returnFocus) {
         if (results.some(function (r) { return r.needsRestart; })) offerRestart(returnFocus);
     };
-    saveCard.add({
+    // The MOTD and the icon go in the same request, so that they're all saved
+    // while the server is stopped
+    saveCard.saveBehindBackup = async function (parts, alone) {
+        var body = Object.assign.apply(null, [{ backup: true }].concat(parts.map(function (part) { return part.values(); })));
+        var what = alone ? parts[0].what : 'settings';
+        var result = await saveCard.saveWithBackup(serverId, function () {
+            var icon = body.icon;
+            if (!(icon instanceof File)) return apiFetch(url, { method: 'POST', body: body });
+            var rest = Object.assign({}, body);
+            delete rest.icon;
+            return uploadFile(url, icon, { fieldName: 'icon', fields: rest });
+        }, what, 'Failed to save ' + what + '.');
+        if (result.ok && body.name) showSaved(body);
+        return result;
+    };
+    var settings = {
         fields: fields,
         saved: 'Settings saved.',
+        what: 'settings',
         backup: true,
         trims: true,
-        save: async function (withBackup) {
-            // All of them, as this clears a seed or Java arguments left out
+        // All of them, as the server clears a seed or Java arguments left out
+        values: function () {
             var body = {};
             fields.forEach(function (field) { body[field.name] = field.value.trim(); });
-            var result = withBackup
-                ? await saveCard.saveWithBackup(serverId, url, body, 'settings', 'Failed to save settings.')
-                : saveCard.result(await apiFetch(url, { method: 'POST', body: body }), 'Failed to save settings.');
+            return body;
+        },
+        save: async function () {
+            var body = settings.values();
+            var restart = fields.some(function (field) { return needRestart.includes(field.id) && saveCard.changed(field); });
+            var result = saveCard.result(await apiFetch(url, { method: 'POST', body: body }), 'Failed to save settings.');
             if (result.ok) {
-                result.needsRestart = !withBackup;
+                result.needsRestart = restart;
                 showSaved(body);
             }
             return result;
         }
-    });
+    };
+    saveCard.add(settings);
 
     // The rest of the page follows the new name, port, memory and group
     function showSaved(body) {
@@ -126,24 +149,23 @@ function _busyButton(form, label) {
     saveCard.add(part);
 })();
 
-// Toggle handlers for auto-restart and auto-start switches
+// ── Auto-restart, auto-start and the public status page ──
+// Each is saved by itself, and only when it was changed here, as the Console
+// page and the API can change them too.
 (function () {
     document.querySelectorAll('.toggle-switch').forEach(function (el) {
-        el.addEventListener('change', async function () {
-            const serverId = el.dataset.serverId;
-            const endpoint = el.dataset.endpoint;
-            const friendlyName = el.dataset.label || endpoint;
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/' + endpoint, {
-                method: 'POST',
-                body: { enabled: el.checked }
-            });
-            if (!res.ok) {
-                el.checked = !el.checked;
-                showToast('Failed to update ' + friendlyName + '.', 'danger');
-                return;
+        var label = el.dataset.label;
+        var part = {
+            fields: [el],
+            save: async function () {
+                part.saved = label.charAt(0).toUpperCase() + label.slice(1) + ' ' + (el.checked ? 'enabled.' : 'disabled.');
+                return saveCard.result(await apiFetch('/api/v1/servers/' + el.dataset.serverId + '/' + el.dataset.endpoint, {
+                    method: 'POST',
+                    body: { enabled: el.checked }
+                }), 'Failed to update ' + label + '.');
             }
-            showToast(friendlyName.charAt(0).toUpperCase() + friendlyName.slice(1) + ' ' + (el.checked ? 'enabled.' : 'disabled.'), 'success');
-        });
+        };
+        saveCard.add(part);
     });
 })();
 
@@ -399,110 +421,87 @@ function describeContentUpdate(update, label, version) {
     });
 })();
 
-// ── Server Icon Upload, Drag-and-Drop, Delete & Reset ──
+// ── Server icon ──
+// #icon-change says what the icon will be, and the save card treats it like any
+// other field. It's '' for the icon the page came with, 'none', 'default', or a
+// key of `picked`.
 (function () {
     var dropZone = document.getElementById('icon-drop-zone');
+    if (!dropZone) return;
+    var dropArea = dropZone.querySelector('.icon-drop-area');
     var fileInput = document.getElementById('icon-upload');
     var resetBtn = document.getElementById('icon-reset-btn');
     var deleteBtn = document.getElementById('icon-delete-btn');
     var preview = document.getElementById('icon-preview');
     var placeholder = document.getElementById('icon-placeholder');
     var statusEl = document.getElementById('icon-status');
-    var dropArea = dropZone ? dropZone.querySelector('.icon-drop-area') : null;
-    if (!dropZone || !fileInput) return;
+    var change = document.getElementById('icon-change');
 
-    var serverId = dropZone.dataset.serverId;
-    var hasIcon = false;
+    var url = '/api/v1/servers/' + dropZone.dataset.serverId + '/icon';
+    var current = preview.getAttribute('src');
+    var picked = {}; // key → { file, src }
+    var picks = 0;
 
-    function showRestartModal() {
-        var modalEl = document.getElementById('restartModal');
-        // Live state — a server that has since stopped needs no restart prompt.
-        if (modalEl && !isServerStopped()) {
-            new bootstrap.Modal(modalEl).show();
-        }
+    function showIcon(on) {
+        preview.style.display = on ? 'block' : 'none';
+        placeholder.classList.toggle('d-none', on);
+        placeholder.classList.toggle('d-flex', !on);
+        deleteBtn.classList.toggle('d-none', !on);
+        deleteBtn.classList.toggle('d-flex', on);
     }
+    // It may have been removed while the picture loaded
+    preview.addEventListener('load', function () { showIcon(change.value !== 'none'); });
+    preview.addEventListener('error', function () { showIcon(false); });
 
-    function showIcon() {
-        hasIcon = true;
-        preview.style.display = 'block';
-        placeholder.style.display = 'none';
-        deleteBtn.classList.remove('d-none');
-        deleteBtn.classList.add('d-flex');
-    }
-
-    function showPlaceholder() {
-        hasIcon = false;
-        preview.style.display = 'none';
-        placeholder.style.display = 'flex';
-        deleteBtn.classList.add('d-none');
-        deleteBtn.classList.remove('d-flex');
-    }
-
-    function showSpinner() {
-        preview.style.display = 'none';
-        placeholder.innerHTML =
-            '<div class="spinner-border text-body-secondary" style="width: 2rem; height: 2rem; opacity: 0.5;"></div>';
-        placeholder.style.display = 'flex';
-        deleteBtn.classList.add('d-none');
-        deleteBtn.classList.remove('d-flex');
-        dropArea.style.pointerEvents = 'none';
-    }
-
-    function hideSpinner() {
-        placeholder.innerHTML =
-            '<span class="material-icons-outlined" style="font-size: 2.5rem;">image</span>' +
-            '<small style="font-size: 0.65rem; margin-top: 2px;">Click or drop PNG</small>';
-        dropArea.style.pointerEvents = '';
-    }
-
-    preview.addEventListener('load', showIcon);
-    preview.addEventListener('error', showPlaceholder);
-    if (preview.src) {
-        var src = preview.src;
-        preview.src = '';
-        preview.src = src;
-    }
-
-    function showStatus(type, msg) {
-        statusEl.className = 'mt-2 small text-' + type;
+    function showError(msg) {
         statusEl.textContent = msg;
     }
 
-    var uploading = false;
-    // Named uploadIcon so it does not shadow the global uploadFile (dgup.js).
-    async function uploadIcon(file) {
-        if (!file || uploading) return;
-        uploading = true;
+    function choose(value) {
+        change.value = value;
+        change.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    // Also after Cancel, which puts the last saved value back
+    function show() {
+        showError('');
+        var src = change.value === 'default' ? dropZone.dataset.defaultIcon
+            : picked[change.value] ? picked[change.value].src
+                : change.value === 'none' ? null : current;
+        if (src) preview.src = src;
+        else showIcon(false);
+    }
+    change.value = current ? '' : 'none';
+    change.addEventListener('change', show);
+    show();
+
+    function pick(file) {
+        if (!file) return;
+        var key = 'picked-' + (++picks);
         if (file.type !== 'image/png') {
-            showStatus('danger', 'Only PNG files are allowed.');
-            uploading = false;
+            showError('Only PNG files are allowed.');
             return;
         }
         if (file.size > 20 * 1024 * 1024) {
-            showStatus('danger', 'Icon exceeds the 20 MB limit.');
-            uploading = false;
+            showError('Icon exceeds the 20 MB limit.');
             return;
         }
-
-        showSpinner();
-        resetBtn.disabled = true;
-        showStatus('body-secondary', 'Uploading...');
-
-        // Chunks icons over the threshold; small ones stay a single request.
-        var res = await uploadFile('/api/v1/servers/' + serverId + '/icon', file, { fieldName: 'icon' });
-        hideSpinner();
-        if (res.ok && res.data && res.data.success) {
-            showStatus('success', 'Icon updated. Restart the server for changes to take effect.');
-            showToast('Icon updated.', 'success');
-            preview.src = '/api/v1/servers/' + serverId + '/icon?t=' + Date.now();
-            showRestartModal();
-        } else {
-            showStatus('danger', (res.data && res.data.error) || 'Upload failed.');
-            showToast((res.data && res.data.error) || 'Failed to update icon.', 'danger');
-            showPlaceholder();
-        }
-        resetBtn.disabled = false;
-        uploading = false;
+        // Opened first, so that a broken picture is refused now and not on saving
+        var bad = function () { showError('Not a valid image.'); };
+        var reader = new FileReader();
+        reader.onerror = bad;
+        reader.onload = function () {
+            var img = new Image();
+            img.onerror = bad;
+            img.onload = function () {
+                // Another one may have been picked meanwhile
+                if (key !== 'picked-' + picks) return;
+                picked[key] = { file: file, src: reader.result };
+                choose(key);
+            };
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
     }
 
     dropArea.addEventListener('click', function () {
@@ -510,7 +509,7 @@ function describeContentUpdate(update, label, version) {
     });
 
     fileInput.addEventListener('change', function () {
-        uploadIcon(fileInput.files[0]);
+        pick(fileInput.files[0]);
         fileInput.value = '';
     });
 
@@ -519,20 +518,17 @@ function describeContentUpdate(update, label, version) {
 
     dropArea.addEventListener('dragover', function (e) {
         e.preventDefault();
-        if (uploading) return;
         dropArea.style.borderColor = 'var(--craftbox-green)';
         dropArea.style.boxShadow = '0 0 0 2px rgba(76, 175, 80, 0.3)';
     });
 
     dropArea.addEventListener('dragleave', function () {
-        if (uploading) return;
         dropArea.style.borderColor = '';
         dropArea.style.boxShadow = '';
     });
 
     dropArea.addEventListener('drop', function (e) {
         e.preventDefault();
-        if (uploading) return;
         dropArea.style.borderColor = '';
         dropArea.style.boxShadow = '';
         // Synchronously, before the drop event's item list is emptied. The icon
@@ -541,49 +537,50 @@ function describeContentUpdate(update, label, version) {
         var dropped = readDroppedItems(e.dataTransfer);
         if (dropped.files.length === 0) {
             if (dropped.folders.length > 0) {
-                showStatus('danger', folderDropMessage(dropped.folders, 'Drop the PNG file itself.'));
+                showError(folderDropMessage(dropped.folders, 'Drop the PNG file itself.'));
             }
             return;
         }
-        uploadIcon(dropped.files[0]);
+        pick(dropped.files[0]);
     });
 
-    deleteBtn.addEventListener('click', async function (e) {
+    deleteBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        deleteBtn.disabled = true;
-        resetBtn.disabled = true;
-        showStatus('body-secondary', 'Removing...');
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/icon', { method: 'DELETE' });
-        if (res.ok && res.data && res.data.success) {
-            showStatus('success', 'Icon removed. Restart the server for changes to take effect.');
-            showToast('Icon removed.', 'success');
-            showPlaceholder();
-            showRestartModal();
-        } else {
-            showStatus('danger', (res.data && res.data.error) || 'Delete failed.');
-            showToast((res.data && res.data.error) || 'Failed to remove icon.', 'danger');
-        }
-        deleteBtn.disabled = false;
-        resetBtn.disabled = false;
+        picks++;
+        choose('none');
+    });
+    resetBtn.addEventListener('click', function () {
+        picks++;
+        choose('default');
     });
 
-    if (resetBtn) {
-        resetBtn.addEventListener('click', async function () {
-            resetBtn.disabled = true;
-            showStatus('body-secondary', 'Resetting...');
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/icon/reset', { method: 'POST', body: {} });
-            if (res.ok && res.data && res.data.success) {
-                showStatus('success', 'Icon reset to default. Restart the server for changes to take effect.');
-                showToast('Icon reset to default.', 'success');
-                preview.src = '/api/v1/servers/' + serverId + '/icon?t=' + Date.now();
-                showRestartModal();
+    var part = {
+        fields: [change],
+        controls: [resetBtn],
+        what: 'icon',
+        backup: true,
+        values: function () {
+            return { icon: picked[change.value] ? picked[change.value].file : change.value };
+        },
+        save: async function () {
+            var icon = part.values().icon;
+            var result;
+            if (icon === 'none') {
+                part.saved = 'Icon removed.';
+                result = saveCard.result(await apiFetch(url, { method: 'DELETE' }), 'Failed to remove icon.');
+            } else if (icon === 'default') {
+                part.saved = 'Icon reset to default.';
+                result = saveCard.result(await apiFetch(url + '/reset', { method: 'POST', body: {} }), 'Failed to reset icon.');
             } else {
-                showStatus('danger', (res.data && res.data.error) || 'Reset failed.');
-                showToast((res.data && res.data.error) || 'Failed to reset icon.', 'danger');
+                part.saved = 'Icon updated.';
+                // Chunks icons over the threshold; small ones stay a single request.
+                result = saveCard.result(await uploadFile(url, icon, { fieldName: 'icon' }), 'Failed to update icon.');
             }
-            resetBtn.disabled = false;
-        });
-    }
+            result.needsRestart = true;
+            return result;
+        }
+    };
+    saveCard.add(part);
 })();
 
 // ── Duplicate form ──

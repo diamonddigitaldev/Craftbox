@@ -60,7 +60,8 @@
                                     <div class="col-md-6">
                                         <label for="intervalHours" class="form-label">Backup Interval</label>
                                         <select class="form-select form-select-sm" id="intervalHours">
-                                            <% [1,2,4,6,8,12,24,48,72].forEach(function(h) { %>
+                                            <%# One set through the API may not be in the list %>
+                                            <% [...new Set([1,2,4,6,8,12,24,48,72,schedule.intervalHours || 1])].sort((a, b) => a - b).forEach(function(h) { %>
                                                 <option value="<%= h %>" <%=schedule.intervalHours===h ? 'selected' : ''
                                                     %>>
                                                     Every <%= h %> hour<%= h> 1 ? 's' : '' %>

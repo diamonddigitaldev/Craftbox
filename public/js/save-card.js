@@ -6,14 +6,18 @@
 //       fields:    the inputs, selects and textareas it saves
 //       saved:     'Settings saved.', the toast when it's the only part to save
 //       validate:  check the fields' own limits before saving (default true)
-//       active:    () => false while its fields are hidden and don't count
+//       active:    (field) => false while that field is hidden and doesn't count
+//       controls:  other elements that change its fields, for the focus
 //       backup:    true if a backup can be made first
 //       trims:     true if the server drops spaces around its text
-//       save:      async (withBackup) => the result, see saveCard.result()
+//       save:      async () => the result, see saveCard.result()
 //   });
 //
 // saveCard.allSaved is the toast when more than one part was saved, and
 // saveCard.afterSave(results) runs once everything asked for is saved.
+// saveCard.saveBehindBackup(parts) saves every changed part with `backup` in
+// one go, so the server only stops once. `alone`: nothing else is being saved.
+// See saveCard.saveWithBackup().
 var saveCard = (function () {
     var card = document.getElementById('save-card');
     if (!card) return null;
@@ -32,9 +36,10 @@ var saveCard = (function () {
     var arrival = performance.getEntriesByType('navigation')[0];
     if (arrival && arrival.type === 'back_forward') location.reload();
 
-    var api = { allSaved: '', afterSave: null };
+    var api = { allSaved: '', afterSave: null, saveBehindBackup: null };
     var parts = [];
     var savedValues = new Map(); // field → its last saved value
+    var controls = new Set();
     var visible = false;
     var saving = false;
     var incomplete = false;  // a part to save has an empty required field
@@ -42,7 +47,6 @@ var saveCard = (function () {
     var byTouch = false;
     var owed = [];         // saved, while another part of the same changes failed
     var restarted = null;  // the server a backup has just stopped and started
-    var ready = null;      // the wait for that, which is only done once a save
     var covered = null;    // what was made inert, while the overlay is over the page
     var phase = '';
 
@@ -72,8 +76,12 @@ var saveCard = (function () {
         return valueOf(field) !== savedValues.get(field) || field.validity.badInput;
     }
 
+    function activeFields(part) {
+        return part.active ? part.fields.filter(part.active) : part.fields;
+    }
+
     function partChanged(part) {
-        return (!part.active || part.active()) && part.fields.some(fieldChanged);
+        return activeFields(part).some(fieldChanged);
     }
 
     // A wrong value isn't empty, and gets its own message once Save is pressed
@@ -82,7 +90,7 @@ var saveCard = (function () {
     }
 
     function isTracked(el) {
-        return savedValues.has(el);
+        return savedValues.has(el) || controls.has(el);
     }
 
     function check() {
@@ -90,7 +98,7 @@ var saveCard = (function () {
         if (backupRow && changed.length > 0) {
             card.classList.toggle('no-backup', !changed.some(function (part) { return part.backup; }));
         }
-        var missing = changed.flatMap(function (part) { return part.fields.filter(isMissing); });
+        var missing = changed.flatMap(function (part) { return activeFields(part).filter(isMissing); });
         incomplete = missing.length > 0;
         saveBtn.disabled = saving || incomplete;
         show(changed.length > 0);
@@ -139,10 +147,12 @@ var saveCard = (function () {
             // `filled`: a script has just put the saved value in the field
             savedValues.set(field, part.filled ? valueOf(field) : sentValue(field));
         });
+        (part.controls || []).forEach(function (el) { controls.add(el); });
         parts.push(part);
         check();
     };
     api.check = check;
+    api.changed = fieldChanged;
     // For a page that's about to open another one by itself
     api.hasChanges = function () { return visible; };
 
@@ -150,6 +160,11 @@ var saveCard = (function () {
     // has typed over the last one.
     api.refresh = function (field, value) {
         var typed = fieldChanged(field);
+        if (field.type === 'checkbox') {
+            if (!typed) field.checked = value;
+            savedValues.set(field, value);
+            return;
+        }
         if (!typed) field.value = value;
         // As the field shows it, as a list may not have the value
         savedValues.set(field, typed ? String(value) : valueOf(field));
@@ -195,7 +210,7 @@ var saveCard = (function () {
 
     // The browser's own message, by the first field that's outside its limits
     function findInvalid(part) {
-        return part.fields.find(function (field) {
+        return activeFields(part).find(function (field) {
             if (field.disabled) return false;
             return field.validity.badInput || (part.validate !== false && !field.checkValidity());
         });
@@ -266,8 +281,7 @@ var saveCard = (function () {
     document.addEventListener('craftbox:state', function (e) { followState(e.detail.state); });
 
     function markSaved(part, sent) {
-        part.fields.forEach(function (field) {
-            var value = sent.get(field);
+        sent.forEach(function (value, field) {
             if (part.trims && typeof value === 'string') {
                 var trimmed = value.trim();
                 if (trimmed !== value && field.value === value) field.value = trimmed;
@@ -289,26 +303,30 @@ var saveCard = (function () {
         }
 
         setSaving(true);
-        var wantBackup = !!(backupCheck && backupCheck.checked);
-        // The backup comes before every change, so the parts that make it go first
-        if (wantBackup) changed.sort(function (a, b) { return !!b.backup - !!a.backup; });
+        // Each step is one or more parts. The backup comes before every change, and
+        // what it's for is all saved in that one step.
+        var behind = backupCheck && backupCheck.checked ? changed.filter(function (part) { return part.backup; }) : [];
+        var wantBackup = behind.length > 0;
+        var steps = changed.filter(function (part) { return !behind.includes(part); })
+            .map(function (part) { return [part]; });
+        if (wantBackup) steps.unshift(behind);
         restarted = null;
         var results = [];
         var stopped = false;
-        ready = null;
         if (wantBackup) cover();
-        for (var part of changed) {
-            var withBackup = wantBackup && !!part.backup;
-            if (restarted && part.backup) await serverReady(restarted);
-            if (!withBackup) showPhase('saving');
+        for (var step of steps) {
+            var withBackup = step === behind;
+            if (!withBackup && !restarted) showPhase('saving');
             // Emptied while an earlier part was saved, so it stays on the card
-            if (findInvalid(part)) {
+            if (step.some(findInvalid)) {
                 stopped = true;
                 continue;
             }
             // Taken now, as more can be typed while it saves
-            var sent = new Map(part.fields.map(function (field) { return [field, valueOf(field)]; }));
-            var answer = part.save(withBackup);
+            var sent = step.map(function (part) {
+                return new Map(activeFields(part).map(function (field) { return [field, valueOf(field)]; }));
+            });
+            var answer = withBackup ? api.saveBehindBackup(step, changed.length === 1) : step[0].save();
             // A backup has limits of its own
             if (covered && !withBackup) answer = limit(answer, { ok: false, message: LOST });
             var result = await answer.catch(function (err) {
@@ -316,10 +334,10 @@ var saveCard = (function () {
                 console.error(err);
                 return { ok: false, message: 'Failed to save. Please try again.' };
             });
-            result.part = part;
+            result.part = step[0];
             results.push(result);
             if (result.ok) {
-                markSaved(part, sent);
+                step.forEach(function (part, i) { markSaved(part, sent[i]); });
                 // One backup is enough, as it was made before any of the changes
                 if (withBackup) wantBackup = false;
             } else if (withBackup) {
@@ -329,7 +347,7 @@ var saveCard = (function () {
             }
         }
         if (restarted) {
-            if (!ready) showPhase('starting');
+            showPhase('starting');
             var state = await serverReady(restarted);
             results.filter(function (r) { return r.ok && r.restarted; }).forEach(function (r) {
                 if (state === 'running') r.message += ' Server restarted.';
@@ -390,13 +408,14 @@ var saveCard = (function () {
 
     // For a save that makes a backup first: the server stops, is backed up,
     // saved and started again in the background, and says so when it's done.
-    api.saveWithBackup = async function (serverId, url, body, what, failed) {
+    // `send` makes the request, and `what` and `failed` are for the messages.
+    api.saveWithBackup = async function (serverId, send, what, failed) {
         var wasUp = !isServerStopped();
         var before = await saveEvents(serverId);
         if (!before) return { ok: false, message: failed };
         // Before the request, as a small server can be finished before it returns
         var done = awaitOperation(serverId, 'settings-save');
-        var res = await answerToBackup(serverId, done, apiFetch(url, { method: 'POST', body: Object.assign({}, body, { backup: true }) }));
+        var res = await answerToBackup(serverId, done, send());
         var result = api.result(res, failed);
         if (!result.ok) {
             done.cancel();
@@ -437,9 +456,6 @@ var saveCard = (function () {
     function limit(promise, otherwise, ms) {
         return Promise.race([promise, wait(ms || 60000).then(function () { return otherwise; })]);
     }
-    api.answer = function (request, ms) {
-        return limit(request, NO_ANSWER, ms);
-    };
 
     // This one answers once the files have been looked through and the server has
     // stopped. That's slow for a big world, so it's only given up when the panel
@@ -464,7 +480,7 @@ var saveCard = (function () {
     }
 
     function ask(path) {
-        return api.answer(apiFetch(path), 10000);
+        return limit(apiFetch(path), NO_ANSWER, 10000);
     }
 
     async function serverState(serverId) {
@@ -474,14 +490,9 @@ var saveCard = (function () {
         return state;
     }
 
-    // Minecraft reads its properties as it starts, and writes them back. A
-    // change made in between would be lost, so it waits for that, though not for
-    // ever. Gives back the state, or null if the panel can't be reached.
-    function serverReady(serverId) {
-        ready = ready || settledState(serverId);
-        return ready;
-    }
-    async function settledState(serverId) {
+    // Waits for the server to start, though not for ever. Gives back the state,
+    // or null if the panel can't be reached.
+    async function serverReady(serverId) {
         for (var tries = 0, missed = 0; tries < 90 && missed < 10; tries++) {
             var state = await serverState(serverId);
             if (['running', 'stopped', 'crashed'].includes(state)) return state;
@@ -490,7 +501,6 @@ var saveCard = (function () {
         }
         return state;
     }
-    api.serverReady = serverReady;
 
     // What the saves behind a backup have recorded, newest first, or null if
     // the panel can't be reached
