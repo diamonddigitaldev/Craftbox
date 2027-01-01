@@ -485,6 +485,101 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await assertClean('the Settings page');
     });
 
+    await run.step('turns Save off while a required field is empty', async () => {
+        const isOff = () => page.eval(`document.getElementById('save-card-save').disabled`);
+        const faults = [];
+        const checkFields = async (fields) => {
+            for (const field of fields) {
+                const before = await value(field);
+                for (const how of ['cleared', ...(field === '#name' ? ['only spaces'] : [])]) {
+                    await page.type(field, '7');
+                    await cardComes();
+                    await page.clear(field);
+                    if (how === 'only spaces') await page.insert('  ');
+                    if (!await isShown() || !await isOff()) {
+                        faults.push(`${field} ${how}: Save can be pressed`);
+                        continue;
+                    }
+                    await page.press('Enter');
+                    await page.press('s', { ctrl: true });
+                }
+                // Filled in again, it can be pressed, and a wrong value says so
+                await page.insert('7');
+                if (await isOff()) faults.push(`${field} filled in: Save is off`);
+                await page.clear(field);
+                await page.click('#save-card-cancel');
+                await cardGoes();
+                if (await value(field) !== before) faults.push(`${field}: Cancel gave ${await value(field)}`);
+            }
+        };
+
+        await page.goto(`/servers/${id}/edit`);
+        await watchSaves();
+        await openAdvanced();
+        await checkFields(['#name', '#port', '#memory']);
+        // One empty field holds back the other parts too
+        await page.type('#motd-input', 'Waiting');
+        await cardComes();
+        assert(!await isOff(), 'an optional field turned Save off');
+        await page.clear('#name');
+        if (!await isOff()) faults.push('the MOTD could be saved without a name');
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        // A seed may be empty
+        await page.type('#seed', 'x');
+        await page.clear('#seed');
+        await page.type('#advertisedIp', 'x');
+        await page.clear('#advertisedIp');
+        if (await isShown() && await isOff()) faults.push('an empty optional field turned Save off');
+        if (await isShown()) await page.click('#save-card-cancel');
+        await cardGoes();
+        await assertSavedTo();
+
+        await page.goto(`/servers/${id}/backups`);
+        await watchSaves();
+        await checkFields(['#retentionCount', '#retentionDays']);
+        await assertSavedTo();
+        await page.click('#scheduleEnabled');
+        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn on' });
+        await takeToasts();
+        await watchSaves();
+        await checkFields(['#countdownMinutes']);
+        await assertSavedTo();
+        // Emptied while the schedule is still being saved
+        await page.eval(`{ const real = window.apiFetch; window.apiFetch = async (path, options) => {
+            const res = await real(path, options);
+            if (path.endsWith('/backup-schedule')) await new Promise((go) => { window.letGo = go; });
+            return res; }; }`);
+        await page.type('#countdownMinutes', '8');
+        await page.type('#retentionCount', '8');
+        await cardComes();
+        await page.click('#save-card-save');
+        await page.waitFor('window.letGo', { what: 'the schedule to be sent' });
+        await page.clear('#retentionCount');
+        await page.eval('letGo()');
+        await page.waitFor(`document.getElementById('save-card-cancel').disabled === false`, { what: 'the save to end' });
+        await assertSavedTo('backup-schedule');
+        if (!await isShown() || !await isOff()) faults.push('a field emptied during a save counted as saved');
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        await takeToasts();
+        await page.eval('window.apiFetch = realFetch');
+        await watchSaves();
+
+        // Off again, its own empty field holds nothing back
+        await page.clear('#countdownMinutes');
+        await page.type('#retentionCount', '4');
+        await cardComes();
+        if (!await isOff()) faults.push('an empty countdown could be saved');
+        await page.click('#scheduleEnabled');
+        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn off' });
+        if (await isOff()) faults.push('a hidden field turned Save off');
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        assert(faults.length === 0, faults.join('; '));
+        await assertClean('pages with a required field empty');
+    });
+
     await run.step('saves the backup schedule and retention from one card', async () => {
         await page.goto(`/servers/${id}/backups`);
         await watchSaves();

@@ -247,6 +247,14 @@ async function openPage(cdp) {
             })()`);
             await send('Input.insertText', { text });
         },
+        // Empty a field the way a person does, so the page hears about it
+        clear: (selector) => page.eval(`(() => {
+            const el = document.querySelector(${JSON.stringify(selector)});
+            el.focus();
+            el.select();
+            document.execCommand('delete');
+            return el.value;
+        })()`),
         // Insert text at the cursor, over anything selected
         insert: (text) => send('Input.insertText', { text }),
         async press(key, { ctrl = false, shift = false } = {}) {

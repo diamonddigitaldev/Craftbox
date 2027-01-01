@@ -35,6 +35,7 @@ var saveCard = (function () {
     var savedValues = new Map(); // field → its last saved value
     var visible = false;
     var saving = false;
+    var incomplete = false;  // a part to save has an empty required field
     var lastField = null;
     var byTouch = false;
     var owed = [];         // saved, while another part of the same changes failed
@@ -70,6 +71,11 @@ var saveCard = (function () {
         return (!part.active || part.active()) && part.fields.some(fieldChanged);
     }
 
+    // A wrong value isn't empty, and gets its own message once Save is pressed
+    function isMissing(field) {
+        return field.required && !field.disabled && !field.validity.badInput && field.value.trim() === '';
+    }
+
     function isTracked(el) {
         return savedValues.has(el);
     }
@@ -79,6 +85,8 @@ var saveCard = (function () {
         if (backupRow && changed.length > 0) {
             card.classList.toggle('no-backup', !changed.some(function (part) { return part.backup; }));
         }
+        incomplete = changed.some(function (part) { return part.fields.some(isMissing); });
+        saveBtn.disabled = saving || incomplete;
         show(changed.length > 0);
     }
 
@@ -185,7 +193,7 @@ var saveCard = (function () {
 
     function setSaving(on) {
         saving = on;
-        saveBtn.disabled = on;
+        saveBtn.disabled = on || incomplete;
         cancelBtn.disabled = on;
         if (backupCheck) backupCheck.disabled = on;
         if (on) saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> <span class="icon-label">Saving…</span>';
@@ -205,7 +213,7 @@ var saveCard = (function () {
     }
 
     async function save() {
-        if (saving || !visible) return;
+        if (saving || !visible || incomplete) return;
         var changed = parts.filter(partChanged);
         for (var i = 0; i < changed.length; i++) {
             var invalid = findInvalid(changed[i]);
@@ -225,6 +233,11 @@ var saveCard = (function () {
         for (var part of changed) {
             var withBackup = wantBackup && !!part.backup;
             if (restarted && part.backup) await serverReady(restarted);
+            // Emptied while an earlier part was saved, so it stays on the card
+            if (findInvalid(part)) {
+                stopped = true;
+                continue;
+            }
             // Taken now, as more can be typed while it saves
             var sent = new Map(part.fields.map(function (field) { return [field, valueOf(field)]; }));
             var result = await part.save(withBackup).catch(function (err) {
