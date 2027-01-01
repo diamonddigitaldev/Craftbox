@@ -69,7 +69,7 @@
                                         </select>
                                     </div>
                                     <div class="col-md-6">
-                                        <label for="countdownMinutes" class="form-label">Warning Countdown</label>
+                                        <label for="countdownMinutes" class="form-label required-star">Warning Countdown</label>
                                         <div class="input-group input-group-sm">
                                             <input type="number" class="form-control" id="countdownMinutes"
                                                 value="<%= schedule.countdownMinutes %>" min="1" max="30" required>
@@ -98,13 +98,13 @@
                                 scheduled.</small>
                             <div class="row g-3">
                                 <div class="col-md-6">
-                                    <label for="retentionCount" class="form-label">Keep Last N Backups</label>
+                                    <label for="retentionCount" class="form-label required-star">Keep Last N Backups</label>
                                     <input type="number" class="form-control form-control-sm" id="retentionCount"
                                         value="<%= schedule.retentionCount %>" min="0" max="100" required>
                                     <div class="form-text">0 = unlimited</div>
                                 </div>
                                 <div class="col-md-6">
-                                    <label for="retentionDays" class="form-label">Keep Backups From Last N Days</label>
+                                    <label for="retentionDays" class="form-label required-star">Keep Backups From Last N Days</label>
                                     <input type="number" class="form-control form-control-sm" id="retentionDays"
                                         value="<%= schedule.retentionDays %>" min="0" max="365" required>
                                     <div class="form-text">0 = unlimited. Both policies apply when set.</div>
