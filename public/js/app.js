@@ -744,7 +744,9 @@ function centerLoneRowItems(root) {
             fields.forEach(function (f) {
                 if (f.type === 'checkbox') {
                     if (!f.checked) allFilled = false;
-                } else if (!f.value.trim()) {
+                } else if (!f.value.trim() && !f.validity.badInput) {
+                    // A number box gives '' for text that isn't a number, which
+                    // isn't empty and gets the browser's own message
                     allFilled = false;
                 }
             });

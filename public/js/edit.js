@@ -16,6 +16,23 @@ function _formToBody(form) {
     return body;
 }
 
+// Shows a form's button as busy while it's sent, until the returned function
+// is called. Typing meanwhile can't turn it back on, and it stays off if a
+// required field was emptied.
+function _busyButton(form, label) {
+    var btn = form.querySelector('[data-validate-required]');
+    var html = btn.innerHTML;
+    form.setAttribute('data-busy', '');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">' + label + '</span>';
+    return function () {
+        btn.innerHTML = html;
+        form.removeAttribute('data-busy');
+        // app.js's check, which listens for this
+        form.dispatchEvent(new Event('change'));
+    };
+}
+
 // ── Edit settings form ──
 (function () {
     var form = document.getElementById('edit-server-form');
@@ -576,18 +593,16 @@ function describeContentUpdate(update, label, version) {
     var serverId = form.dataset.serverId;
 
     async function submitDuplicate() {
-        var btn = document.getElementById('duplicate-btn');
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Duplicating...</span>';
-        }
+        // A second click, as the dialog closes
+        if (form.hasAttribute('data-busy')) return;
+        var done = _busyButton(form, 'Duplicating…');
         showOverlay('Duplicating server...', 'Copying server files. This may take a moment.');
 
         var res = await apiFetch('/api/v1/servers/' + serverId + '/duplicate', { method: 'POST', body: _formToBody(form) });
         if (!res.ok) {
             hideOverlay();
             showToast((res.data && (res.data.message || res.data.error)) || 'Failed to duplicate server.', 'danger');
-            if (btn) { btn.disabled = false; btn.textContent = 'Duplicate'; }
+            done();
             return;
         }
         // Opening the copy would lose them
@@ -595,7 +610,7 @@ function describeContentUpdate(update, label, version) {
             hideOverlay();
             showToast('Server duplicated.', 'success');
             ((res.data && res.data.warnings) || []).forEach(function (w) { showToast(w, 'warning'); });
-            if (btn) { btn.disabled = false; btn.textContent = 'Duplicate'; }
+            done();
             return;
         }
         flashToast('Server duplicated.', 'success');
@@ -641,24 +656,21 @@ function describeContentUpdate(update, label, version) {
     if (!form) return;
 
     async function submitTemplate() {
-        var btn = document.getElementById('template-btn');
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
-        }
+        if (form.hasAttribute('data-busy')) return;
+        var done = _busyButton(form, 'Saving…');
         showOverlay('Saving template...', 'This may take a moment.');
 
         var res = await apiFetch('/api/v1/templates', { method: 'POST', body: _formToBody(form) });
         hideOverlay();
         if (!res.ok) {
             showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save template.', 'danger');
-            if (btn) { btn.disabled = false; btn.textContent = 'Save as Template'; }
+            done();
             return;
         }
         // Opening the templates would lose them
         if (saveCard.hasChanges()) {
             showToast('Template saved.', 'success');
-            if (btn) { btn.disabled = false; btn.textContent = 'Save Template'; }
+            done();
             return;
         }
         flashToast('Template saved.', 'success');

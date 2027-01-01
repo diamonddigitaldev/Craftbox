@@ -580,6 +580,54 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await assertClean('pages with a required field empty');
     });
 
+    await run.step('turns Duplicate and Save Template off while a name or port is empty', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await page.eval(`window.sent = []; { const real = window.apiFetch; window.apiFetch = (path, options) => {
+            if (options && options.method === 'POST') { sent.push(path.split('/').pop()); return new Promise((answer) => { window.refuse = () => answer({ ok: false, status: 500, data: { error: 'No, says the test.' } }); }); }
+            return real(path, options); }; }`);
+        const faults = [];
+        for (const [field, button] of [['#dup-name', '#duplicate-btn'], ['#dup-port', '#duplicate-btn'], ['#template-name', '#template-btn']]) {
+            const isOff = () => page.eval(`document.querySelector('${button}').disabled`);
+            const before = await value(field);
+            if (await isOff()) faults.push(`${button} starts off`);
+            await page.clear(field);
+            if (!await isOff()) faults.push(`${field} cleared: ${button} can be pressed`);
+            await page.press('Enter');
+            await page.insert(before);
+            if (await isOff()) faults.push(`${field} filled in: ${button} is off`);
+        }
+        // Not a number isn't empty, so it's left to the browser's message
+        const port = await value('#dup-port');
+        await page.clear('#dup-port');
+        await page.insert('-');
+        assert(await page.eval(`document.getElementById('dup-port').validity.badInput`), 'the port box took "-" as a number');
+        if (await page.eval(`document.getElementById('duplicate-btn').disabled`)) faults.push('a wrong port turned Duplicate off');
+        await page.click('#duplicate-btn');
+        await page.clear('#dup-port');
+        await page.insert(port);
+        assert(await page.eval('sent.length') === 0, `sent ${await page.eval('sent.join()')}`);
+        // Typing can't send it twice, and after a failure it's on only with a name
+        const template = () => page.eval(`(({ disabled, textContent }) => \`\${textContent.replace(/\\s+/g, ' ').trim()}, \${disabled ? 'off' : 'on'}\`)(document.getElementById('template-btn'))`);
+        const label = await template();
+        for (const name of ['', 'Typed meanwhile']) {
+            // As a double click on the dialog's button does
+            await page.eval(`for (let i = 0; i < 2; i++) document.getElementById('confirm-stop-template-btn').click()`);
+            await page.clear('#template-name');
+            if (name) await page.insert(name);
+            if (!(await template()).endsWith('Saving…, off')) faults.push(`while it saves: ${await template()}`);
+            await page.eval('refuse()');
+            await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+            await takeToasts();
+            const want = name ? label : label.replace(/on$/, 'off');
+            if (await template() !== want) faults.push(`after a failure: ${await template()}, not ${want}`);
+            if (!name) await page.insert('Named again');
+        }
+        assert(await page.eval('sent.join()') === 'templates,templates', `sent ${await page.eval('sent.join()')}`);
+        assert(faults.length === 0, faults.join('; '));
+        await takeToasts();
+        page.takeProblems();
+    });
+
     await run.step('saves the backup schedule and retention from one card', async () => {
         await page.goto(`/servers/${id}/backups`);
         await watchSaves();

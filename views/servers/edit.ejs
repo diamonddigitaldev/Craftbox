@@ -482,7 +482,7 @@ const _gate = 'stopped crashed'; %>
                                                 </div>
                                                 <%# One button either way — edit.js decides at submit time whether to
                                                     duplicate directly or open the stop-first modal, based on live state. %>
-                                                <button type="submit" id="duplicate-btn"
+                                                <button type="submit" id="duplicate-btn" data-validate-required
                                                     class="btn btn-outline-secondary d-flex align-items-center gap-1">
                                                     <span class="material-icons-outlined"
                                                         style="font-size: 1rem;">content_copy</span>
@@ -541,7 +541,7 @@ const _gate = 'stopped crashed'; %>
                                                         hyphens, underscores.</div>
                                                 </div>
                                                 <%# Single button; edit.js branches on live state at submit time. %>
-                                                <button type="submit" id="template-btn"
+                                                <button type="submit" id="template-btn" data-validate-required
                                                     class="btn btn-outline-secondary d-flex align-items-center gap-1">
                                                     <span class="material-icons-outlined"
                                                         style="font-size: 1rem;">bookmark_add</span>
