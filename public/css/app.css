@@ -830,6 +830,131 @@ td > .material-icons-outlined {
     border-radius: 2px;
 }
 
+/* ---- Save Card ---- */
+/* Slides up from the bottom when something is changed but not saved. Under
+   dialogs (1055) and toasts (1090). save-card.js keeps --save-card-height, and
+   --save-card-lift, which is how much an on-screen keyboard covers. */
+.save-card {
+    position: fixed;
+    z-index: 1030;
+    left: 50%;
+    bottom: calc(1rem + var(--save-card-lift, 0px));
+    width: min(48rem, 100% - 2rem);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    padding: 0.75rem 1rem 0.75rem 1.25rem;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 0.75rem;
+    background-color: var(--bs-tertiary-bg);
+    box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.6);
+    visibility: hidden;
+    opacity: 0;
+    transform: translate(-50%, calc(100% + 1rem));
+    transition: transform var(--control-change) var(--control-ease),
+                opacity var(--control-change) var(--control-ease),
+                visibility 0s var(--control-change);
+}
+
+.save-card.show {
+    visibility: visible;
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 0s;
+}
+
+.save-card-floor {
+    position: fixed;
+    bottom: 0;
+    visibility: hidden;
+}
+
+/* Room at the end of the page, and around a field that's scrolled to. */
+.has-save-card {
+    scroll-padding-bottom: calc(var(--save-card-height, 5rem) + var(--save-card-lift, 0px) + 2rem);
+}
+
+.has-save-card body {
+    padding-bottom: calc(var(--save-card-height, 5rem) + var(--save-card-lift, 0px) + 1rem);
+}
+
+.save-card-text {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.625rem;
+    white-space: nowrap;
+}
+
+.save-card-text .material-icons-outlined {
+    font-size: 1.25rem;
+}
+
+.save-card-backup {
+    min-height: 0;
+    margin: 0;
+}
+
+.save-card-buttons {
+    display: flex;
+    gap: 0.5rem;
+}
+
+/* On its own line, and only while a backup is asked for and would stop the server. */
+.save-card-help {
+    order: 1;
+    flex-basis: 100%;
+    margin: 0;
+}
+
+.save-card.no-backup .save-card-backup,
+.save-card:not(:has(#saveBackup:checked)) .save-card-help,
+.save-card.no-backup .save-card-help,
+.save-card-help:has(> .d-none) {
+    display: none;
+}
+
+@media (max-width: 767.98px) {
+    .save-card {
+        left: 0;
+        bottom: var(--save-card-lift, 0px);
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+        border-width: 1px 0 0;
+        border-radius: 1rem 1rem 0 0;
+        transform: translateY(100%);
+    }
+
+    .save-card.show {
+        transform: none;
+    }
+
+    .save-card-help {
+        order: 0;
+        flex-basis: auto;
+    }
+
+    .save-card-buttons > .btn {
+        flex: 1;
+    }
+}
+
+/* It appears in place. */
+@media (prefers-reduced-motion: reduce) {
+    .save-card {
+        transform: translate(-50%, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) and (max-width: 767.98px) {
+    .save-card {
+        transform: none;
+    }
+}
+
 /* ---- Modpack Browser ---- */
 /* Same look and feel as .status-card (grey border set via border-secondary
    in the markup, ring + lift on hover). */

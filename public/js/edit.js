@@ -21,79 +21,92 @@ function _formToBody(form) {
     var form = document.getElementById('edit-server-form');
     if (!form) return;
     var serverId = form.dataset.serverId;
-    var backupCheck = document.getElementById('saveBackup');
-    var SAVE_BTN_HTML = '<span class="material-icons-outlined" style="font-size: 1.25rem;">save</span> <span class="icon-label">Save Changes</span>';
-
     // Assign Group sits alone on the last row of Advanced Options, so it gets
     // centred the same way the create form centres a lone column. Once is
     // enough here: which columns render is decided server-side (custom JAR URL
     // vs version and port), and nothing hides one after load.
     centerLoneRowItems(form);
 
-    form.addEventListener('submit', async function (e) {
-        e.preventDefault();
-        if (!form.reportValidity()) return;
-        var btn = form.querySelector('button[type="submit"]');
-        var wantBackup = !!(backupCheck && backupCheck.checked);
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">' +
-                (wantBackup ? 'Backing up & saving...' : 'Saving...') + '</span>';
+    form.addEventListener('submit', function (e) { e.preventDefault(); });
+
+    // The version and the jar address aren't here, as each has its own prompt
+    // and is changed by that alone.
+    var fields = ['name', 'port', 'gamemode', 'difficulty', 'levelType', 'seed', 'memory', 'javaArgs', 'group']
+        .map(function (id) { return document.getElementById(id); });
+    var url = '/api/v1/servers/' + serverId + '/edit';
+
+    saveCard.allSaved = 'Settings saved.';
+    saveCard.afterSave = function (results, returnFocus) {
+        if (results.some(function (r) { return r.needsRestart; })) offerRestart(returnFocus);
+    };
+    saveCard.add({
+        fields: fields,
+        saved: 'Settings saved.',
+        backup: true,
+        trims: true,
+        save: async function (withBackup) {
+            // All of them, as this clears a seed or Java arguments left out
+            var body = {};
+            fields.forEach(function (field) { body[field.name] = field.value.trim(); });
+            var result = withBackup
+                ? await saveCard.saveWithBackup(serverId, url, body, 'settings', 'Failed to save settings.')
+                : saveCard.result(await apiFetch(url, { method: 'POST', body: body }), 'Failed to save settings.');
+            if (result.ok) {
+                result.needsRestart = !withBackup;
+                showSaved(body);
+            }
+            return result;
         }
-
-        var body = _formToBody(form);
-        body.backup = wantBackup;
-
-        // With a backup, the save is a long background operation (stop → back up →
-        // apply → restart): no blocking overlay, the state badge tracks it live.
-        if (wantBackup) return saveWithRestorePoint(btn, body);
-
-        showOverlay('Saving settings...', 'Please wait while your changes are applied.');
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/edit', { method: 'POST', body: body });
-        hideOverlay();
-        if (!res.ok) {
-            showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save settings.', 'danger');
-            if (btn) { btn.disabled = false; btn.innerHTML = SAVE_BTN_HTML; }
-            return;
-        }
-        flashToast('Settings saved.', 'success');
-        ((res.data && res.data.warnings) || []).forEach(function (w) { flashToast(w, 'warning'); });
-        // Reload with ?saved=1 so the restart-modal auto-shows
-        window.location.href = '/servers/' + serverId + '/edit?saved=1';
     });
 
-    async function saveWithRestorePoint(btn, body) {
-        showToast('Creating a backup, then saving your changes...', 'info');
-
-        // Attach before the POST — the backend may finish first on a small server.
-        var done = awaitOperation(serverId, 'settings-save');
-
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/edit', { method: 'POST', body: body });
-        if (!res.ok) {
-            done.cancel();
-            showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save settings.', 'danger');
-            if (btn) { btn.disabled = false; btn.innerHTML = SAVE_BTN_HTML; }
-            return;
-        }
-
-        var msg = await done;
-        if (msg.status === 'failed') {
-            showToast('Save failed: ' + (msg.error || 'unknown error'), 'danger');
-            if (btn) { btn.disabled = false; btn.innerHTML = SAVE_BTN_HTML; }
-            return;
-        }
-        // The server was already restarted (if it had been running), so there is
-        // nothing left for the restart modal to offer — reload without ?saved=1.
-        var payload = msg.payload || {};
-        if (payload.warning) {
-            flashToast(payload.warning, 'warning');
-        } else {
-            flashToast('Backup created and settings saved.' +
-                (payload.restarted ? ' Server restarted.' : ''), 'success');
-        }
-        ((res.data && res.data.warnings) || []).forEach(function (w) { flashToast(w, 'warning'); });
-        window.location.href = '/servers/' + serverId + '/edit';
+    // The rest of the page follows the new name, port, memory and group
+    function showSaved(body) {
+        var oldName = document.getElementById('server-name-label').textContent;
+        showServerFacts(body);
+        document.getElementById('server-back-link').href = body.group
+            ? '/dashboard/groups/' + encodeURIComponent(body.group)
+            : '/dashboard';
+        document.querySelectorAll('[data-ports-in-use]').forEach(function (input) {
+            var ports = JSON.parse(input.dataset.portsInUse);
+            ports.filter(function (p) { return p.id === serverId; }).forEach(function (p) {
+                p.name = body.name;
+                p.port = Number(body.port);
+            });
+            input.dataset.portsInUse = JSON.stringify(ports);
+        });
+        // Suggestions for a copy and a template, unless they've been changed
+        var rename = function (text) { return text.replace(oldName, function () { return body.name; }); };
+        document.title = rename(document.title);
+        var nextPort = function () { return String(Number(body.port) + 1); };
+        [['dup-name', rename], ['dup-port', nextPort], ['template-name', rename]]
+            .forEach(function ([id, suggest]) {
+                var input = document.getElementById(id);
+                var value = suggest(input.defaultValue);
+                if (input.value === input.defaultValue) input.value = value;
+                input.defaultValue = value;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
     }
+})();
+
+// ── Advertised IP ──
+(function () {
+    var input = document.getElementById('advertisedIp');
+    var form = document.getElementById('edit-server-form');
+    if (!input || !form) return;
+    var part = {
+        fields: [input],
+        trims: true,
+        save: async function () {
+            var value = input.value.trim();
+            part.saved = value ? 'Advertised IP saved.' : 'Advertised IP cleared.';
+            return saveCard.result(await apiFetch('/api/v1/servers/' + form.dataset.serverId + '/advertisedip', {
+                method: 'POST',
+                body: { value: value }
+            }), 'Failed to save advertised IP.');
+        }
+    };
+    saveCard.add(part);
 })();
 
 // Toggle handlers for auto-restart and auto-start switches
@@ -369,42 +382,6 @@ function describeContentUpdate(update, label, version) {
     });
 })();
 
-// ── Advertised IP save on button click ──
-(function () {
-    var input = document.getElementById('advertisedIp');
-    var btn = document.getElementById('save-advertised-ip');
-    if (!input || !btn) return;
-    var serverId = btn.dataset.serverId;
-
-    input.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); btn.click(); }
-    });
-
-    btn.addEventListener('click', async function () {
-        var value = input.value.trim();
-
-        btn.disabled = true;
-        input.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/advertisedip', {
-            method: 'POST',
-            body: { value: value }
-        });
-        btn.textContent = res.ok ? 'Saved!' : 'Error';
-        if (res.ok) {
-            showToast(value ? 'Advertised IP saved.' : 'Advertised IP cleared.', 'success');
-        } else {
-            showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save advertised IP.', 'danger');
-        }
-        setTimeout(function () {
-            btn.textContent = 'Save';
-            btn.disabled = false;
-            input.disabled = false;
-        }, 2000);
-    });
-})();
-
 // ── Server Icon Upload, Drag-and-Drop, Delete & Reset ──
 (function () {
     var dropZone = document.getElementById('icon-drop-zone');
@@ -613,6 +590,14 @@ function describeContentUpdate(update, label, version) {
             if (btn) { btn.disabled = false; btn.textContent = 'Duplicate'; }
             return;
         }
+        // Opening the copy would lose them
+        if (saveCard.hasChanges()) {
+            hideOverlay();
+            showToast('Server duplicated.', 'success');
+            ((res.data && res.data.warnings) || []).forEach(function (w) { showToast(w, 'warning'); });
+            if (btn) { btn.disabled = false; btn.textContent = 'Duplicate'; }
+            return;
+        }
         flashToast('Server duplicated.', 'success');
         ((res.data && res.data.warnings) || []).forEach(function (w) { flashToast(w, 'warning'); });
         var newId = res.data && res.data.server && res.data.server.id;
@@ -670,6 +655,12 @@ function describeContentUpdate(update, label, version) {
             if (btn) { btn.disabled = false; btn.textContent = 'Save as Template'; }
             return;
         }
+        // Opening the templates would lose them
+        if (saveCard.hasChanges()) {
+            showToast('Template saved.', 'success');
+            if (btn) { btn.disabled = false; btn.textContent = 'Save Template'; }
+            return;
+        }
         flashToast('Template saved.', 'success');
         window.location.href = '/templates';
     }
@@ -686,6 +677,8 @@ function describeContentUpdate(update, label, version) {
             e.preventDefault();
             if (!form.reportValidity()) return;
             if (isServerStopped()) {
+                // An earlier one from this page may have asked for a stop and a start
+                document.getElementById('tmpl-stop-first').value = 'false';
                 submitTemplate();
                 return;
             }

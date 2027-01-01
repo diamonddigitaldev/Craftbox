@@ -1,0 +1,457 @@
+// The save card (views/partials/saveCard.ejs). It slides up when a field
+// differs from what was last saved, and saves only the parts that changed.
+// Each page's own script adds the parts:
+//
+//   saveCard.add({
+//       fields:    the inputs, selects and textareas it saves
+//       saved:     'Settings saved.', the toast when it's the only part to save
+//       validate:  check the fields' own limits before saving (default true)
+//       active:    () => false while its fields are hidden and don't count
+//       backup:    true if a backup can be made first
+//       trims:     true if the server drops spaces around its text
+//       save:      async (withBackup) => the result, see saveCard.result()
+//   });
+//
+// saveCard.allSaved is the toast when more than one part was saved, and
+// saveCard.afterSave(results) runs once everything asked for is saved.
+var saveCard = (function () {
+    var card = document.getElementById('save-card');
+    if (!card) return null;
+
+    var saveBtn = document.getElementById('save-card-save');
+    var cancelBtn = document.getElementById('save-card-cancel');
+    var backupCheck = document.getElementById('saveBackup');
+    var backupRow = backupCheck && backupCheck.closest('.save-card-backup');
+    var status = document.getElementById('save-card-status');
+    var discardEl = document.getElementById('discardModal');
+    var SAVE_HTML = saveBtn.innerHTML;
+
+    // Back shows the browser's own copy of the page, from before the last save
+    var arrival = performance.getEntriesByType('navigation')[0];
+    if (arrival && arrival.type === 'back_forward') location.reload();
+
+    var api = { allSaved: '', afterSave: null };
+    var parts = [];
+    var savedValues = new Map(); // field → its last saved value
+    var visible = false;
+    var saving = false;
+    var lastField = null;
+    var byTouch = false;
+    var owed = [];         // saved, while another part of the same changes failed
+    var restarted = null;  // the server a backup has just stopped and started
+
+    // ── What changed ──
+
+    function valueOf(field) {
+        return field.type === 'checkbox' ? field.checked : field.value;
+    }
+
+    // What the page was sent with. A browser can put typed values back when a
+    // page is reopened, so the values showing now may not be the saved ones.
+    function sentValue(field) {
+        if (field.type === 'checkbox') return field.defaultChecked;
+        if (field.type === 'number') {
+            // A number box shows text that isn't a number as nothing
+            var box = field.cloneNode();
+            box.value = field.defaultValue;
+            return box.value;
+        }
+        if (field.tagName !== 'SELECT') return field.defaultValue;
+        var option = Array.prototype.find.call(field.options, function (o) { return o.defaultSelected; }) || field.options[0];
+        return option ? option.value : '';
+    }
+
+    function fieldChanged(field) {
+        // A number box gives '' for text that isn't a number
+        return valueOf(field) !== savedValues.get(field) || field.validity.badInput;
+    }
+
+    function partChanged(part) {
+        return (!part.active || part.active()) && part.fields.some(fieldChanged);
+    }
+
+    function isTracked(el) {
+        return savedValues.has(el);
+    }
+
+    function check() {
+        var changed = parts.filter(partChanged);
+        if (backupRow && changed.length > 0) {
+            card.classList.toggle('no-backup', !changed.some(function (part) { return part.backup; }));
+        }
+        show(changed.length > 0);
+    }
+
+    function show(on) {
+        if (on === visible) return;
+        visible = on;
+        card.classList.toggle('show', on);
+        document.documentElement.classList.toggle('has-save-card', on);
+        // Filling this is what's read out, once, each time the card appears
+        status.textContent = on ? 'You have unsaved changes.' : '';
+        if (on) uncoverField();
+        else if (backupCheck) backupCheck.checked = false;
+    }
+
+    // The card can come up over the field being changed. A tall one, such as
+    // the file editor, stays put, as the line being typed may be anywhere in it.
+    function uncoverField() {
+        var field = document.activeElement;
+        if (!isTracked(field)) return;
+        var box = field.getBoundingClientRect();
+        var end = document.documentElement.clientHeight;
+        if (box.height > end / 2 || box.bottom < end - card.offsetHeight - 32) return;
+        keepHeight();
+        field.scrollIntoView({ block: 'nearest' });
+    }
+
+    api.add = function (part) {
+        part.fields = Array.prototype.slice.call(part.fields);
+        part.fields.forEach(function (field) {
+            // `filled`: a script has just put the saved value in the field
+            savedValues.set(field, part.filled ? valueOf(field) : sentValue(field));
+        });
+        parts.push(part);
+        check();
+    };
+    api.check = check;
+    // For a page that's about to open another one by itself
+    api.hasChanges = function () { return visible; };
+
+    // For a value the server has changed by itself. It shows unless the person
+    // has typed over the last one.
+    api.refresh = function (field, value) {
+        var typed = fieldChanged(field);
+        if (!typed) field.value = value;
+        // As the field shows it, as a list may not have the value
+        savedValues.set(field, typed ? String(value) : valueOf(field));
+    };
+
+    document.addEventListener('input', check);
+    // Once a field is left, as clearing one to type it again can match what's saved
+    function left() {
+        check();
+        if (!visible && !saving) finish();
+    }
+    document.addEventListener('change', left);
+    // No change event comes from a field left as it was when it was entered
+    document.addEventListener('focusout', function (e) {
+        if (isTracked(e.target)) left();
+    });
+    // Some browsers only put typed values back once the page has loaded
+    window.addEventListener('pageshow', check);
+
+    window.addEventListener('beforeunload', function (e) {
+        if (!visible) return;
+        e.preventDefault();
+        e.returnValue = '';
+    });
+
+    // ── Focus ──
+
+    document.addEventListener('focusin', function (e) {
+        if (isTracked(e.target)) lastField = e.target;
+    });
+    card.addEventListener('pointerdown', function (e) { byTouch = e.pointerType === 'touch'; });
+    card.addEventListener('keydown', function () { byTouch = false; });
+
+    // Back to the field the person was in. Not if they've moved on to another
+    // one, and not after a tap, which would bring up the on-screen keyboard.
+    function returnFocus() {
+        var at = document.activeElement;
+        if (byTouch || !lastField || (at && at !== document.body && !card.contains(at))) return;
+        lastField.focus({ preventScroll: true });
+    }
+
+    // ── Save ──
+
+    // The browser's own message, by the first field that's outside its limits
+    function findInvalid(part) {
+        return part.fields.find(function (field) {
+            if (field.disabled) return false;
+            return field.validity.badInput || (part.validate !== false && !field.checkValidity());
+        });
+    }
+
+    function reportInvalid(field) {
+        var closed = field.closest('.collapse:not(.show)');
+        if (!closed) {
+            field.reportValidity();
+            return;
+        }
+        closed.addEventListener('shown.bs.collapse', function () { field.reportValidity(); }, { once: true });
+        bootstrap.Collapse.getOrCreateInstance(closed, { toggle: false }).show();
+    }
+
+    function setSaving(on) {
+        saving = on;
+        saveBtn.disabled = on;
+        cancelBtn.disabled = on;
+        if (backupCheck) backupCheck.disabled = on;
+        if (on) saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> <span class="icon-label">Saving…</span>';
+        else saveBtn.innerHTML = SAVE_HTML;
+    }
+
+    function markSaved(part, sent) {
+        part.fields.forEach(function (field) {
+            var value = sent.get(field);
+            if (part.trims && typeof value === 'string') {
+                var trimmed = value.trim();
+                if (trimmed !== value && field.value === value) field.value = trimmed;
+                value = trimmed;
+            }
+            savedValues.set(field, value);
+        });
+    }
+
+    async function save() {
+        if (saving || !visible) return;
+        var changed = parts.filter(partChanged);
+        for (var i = 0; i < changed.length; i++) {
+            var invalid = findInvalid(changed[i]);
+            if (invalid) {
+                reportInvalid(invalid);
+                return;
+            }
+        }
+
+        setSaving(true);
+        var wantBackup = !!(backupCheck && backupCheck.checked);
+        // The backup comes before every change, so the parts that make it go first
+        if (wantBackup) changed.sort(function (a, b) { return !!b.backup - !!a.backup; });
+        restarted = null;
+        var results = [];
+        var stopped = false;
+        for (var part of changed) {
+            var withBackup = wantBackup && !!part.backup;
+            if (restarted && part.backup) await serverReady(restarted);
+            // Taken now, as more can be typed while it saves
+            var sent = new Map(part.fields.map(function (field) { return [field, valueOf(field)]; }));
+            var result = await part.save(withBackup).catch(function (err) {
+                // The card would stay locked on "Saving…"
+                console.error(err);
+                return { ok: false, message: 'Failed to save. Please try again.' };
+            });
+            result.part = part;
+            results.push(result);
+            if (result.ok) {
+                markSaved(part, sent);
+                // One backup is enough, as it was made before any of the changes
+                if (withBackup) wantBackup = false;
+            } else if (withBackup) {
+                // Nothing else is saved without the backup that was asked for
+                stopped = true;
+                break;
+            }
+        }
+        if (backupCheck) backupCheck.checked = wantBackup;
+        check();
+        setSaving(false);
+
+        showResults(results);
+        var allSaved = !stopped && results.every(function (r) { return r.ok; });
+        owed = owed.concat(results.filter(function (r) { return r.ok; }));
+        // What failed may have been put back while it saved
+        if (!allSaved && visible) {
+            if (document.activeElement === document.body) saveBtn.focus();
+            return;
+        }
+        returnFocus();
+        // More may have been typed while it saved, or be about to be
+        if (!visible && (allSaved || !isTracked(document.activeElement))) finish();
+    }
+
+    // Once nothing is left to save, for everything saved since the last time
+    function finish() {
+        var results = owed;
+        owed = [];
+        if (api.afterSave && results.length > 0) api.afterSave(results, returnFocus);
+    }
+
+    function showResults(results) {
+        var good = results.filter(function (r) { return r.ok; });
+        results.filter(function (r) { return !r.ok; }).forEach(function (r) { showToast(r.message, 'danger'); });
+        var backedUp = good.find(function (r) { return r.message; });
+        if (good.length === results.length && good.length > 0) {
+            if (backedUp) showToast(backedUp.message, backedUp.type || 'success');
+            else showToast(good.length > 1 && api.allSaved ? api.allSaved : good[0].part.saved, 'success');
+        } else {
+            good.forEach(function (r) { showToast(r.message || r.part.saved, r.type || 'success'); });
+        }
+        good.forEach(function (r) {
+            (r.warnings || []).forEach(function (warning) { showToast(warning, 'warning'); });
+        });
+    }
+
+    // What a part's save() gives back, from an apiFetch() response. `message`
+    // is for a failure, or for a success that says more than part.saved.
+    api.result = function (res, failed) {
+        if (res.ok) return { ok: true, data: res.data, warnings: (res.data && res.data.warnings) || [] };
+        if (res.status === 401) return { ok: false, message: 'Your session has expired. Please sign in again.' };
+        var message = res.status && res.data && (res.data.message || res.data.error);
+        return { ok: false, message: message || failed };
+    };
+
+    // For a save that makes a backup first: the server stops, is backed up,
+    // saved and started again in the background, and says so when it's done.
+    api.saveWithBackup = async function (serverId, url, body, what, failed) {
+        showToast('Creating a backup, then saving your ' + what + '…', 'info');
+        var before = await saveEvents(serverId);
+        if (!before) return { ok: false, message: failed };
+        // Before the request, as a small server can be finished before it returns
+        var done = awaitOperation(serverId, 'settings-save');
+        var res = await apiFetch(url, { method: 'POST', body: Object.assign({}, body, { backup: true }) });
+        var result = api.result(res, failed);
+        if (!result.ok) {
+            done.cancel();
+            return result;
+        }
+        ended = false;
+        var msg = await Promise.race([done, missedEnd(serverId, before[0] && before[0].id)]);
+        done.cancel();
+        ended = true;
+        if (msg.status === 'failed') {
+            return { ok: false, message: 'Save failed: ' + (msg.error || 'Unknown error') };
+        }
+        var payload = msg.payload || {};
+        result.backedUp = true;
+        result.message = payload.warning
+            || 'Backup created and ' + what + ' saved.' + (payload.restarted ? ' Server restarted.' : '');
+        if (payload.warning) result.type = 'warning';
+        if (payload.restarted) restarted = serverId;
+        return result;
+    };
+
+    function wait(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
+
+    async function serverState(serverId) {
+        var res = await apiFetch('/api/v1/servers/' + serverId);
+        return res.ok ? res.data.server.state : null;
+    }
+
+    // Minecraft reads its properties as it starts, and writes them back. A
+    // change made in between would be lost, so it waits for that.
+    async function serverReady(serverId) {
+        for (var tries = 0; tries < 90; tries++) {
+            if (['running', 'stopped', 'crashed'].includes(await serverState(serverId))) return;
+            await wait(2000);
+        }
+    }
+    api.serverReady = serverReady;
+
+    // What the saves behind a backup have recorded, newest first, or null if
+    // the panel can't be reached
+    async function saveEvents(serverId) {
+        var res = await apiFetch('/api/v1/servers/' + serverId + '/events?types=action&limit=200');
+        return res.ok ? res.data.events.filter(function (e) {
+            return /^(Save failed: |Pre-.* backup created$)/.test(e.message);
+        }) : null;
+    }
+
+    // The end of a save is only said once, and is missed if the connection
+    // drops just then. A server that has settled has finished, and its events
+    // say how it went.
+    var ended = true;
+    async function missedEnd(serverId, lastId) {
+        var settled = 0;
+        while (!ended && settled < 2) {
+            await wait(5000);
+            if (ended) break;
+            var state = await serverState(serverId);
+            settled = ['running', 'stopped', 'crashed'].includes(state) ? settled + 1 : 0;
+        }
+        if (ended) return new Promise(function () {});
+        var last = (await saveEvents(serverId) || [])[0];
+        // An older one is from another save, so this one never got that far
+        if (!last || last.id === lastId) return { status: 'failed', error: 'Lost the connection to the panel. Reload the page to check.' };
+        return last.message.startsWith('Save failed: ')
+            ? { status: 'failed', error: last.message.slice('Save failed: '.length) }
+            : { status: 'complete' };
+    }
+
+    // ── Cancel ──
+
+    function putBack() {
+        parts.forEach(function (part) {
+            part.fields.filter(fieldChanged).forEach(function (field) {
+                var value = savedValues.get(field);
+                if (field.type === 'checkbox') field.checked = value;
+                else field.value = value;
+                // So whatever follows the field, such as a preview, follows this too
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        });
+        check();
+        returnFocus();
+        finish();
+    }
+
+    cancelBtn.addEventListener('click', function () {
+        if (!discardEl) {
+            putBack();
+            return;
+        }
+        bootstrap.Modal.getOrCreateInstance(discardEl).show();
+    });
+    if (discardEl) {
+        var discarding = false;
+        document.getElementById('discard-btn').addEventListener('click', function () {
+            discarding = true;
+            bootstrap.Modal.getInstance(discardEl).hide();
+        });
+        // Bootstrap won't close a dialog that's still opening
+        discardEl.addEventListener('shown.bs.modal', function () {
+            if (discarding) bootstrap.Modal.getInstance(discardEl).hide();
+        });
+        discardEl.addEventListener('hidden.bs.modal', function () {
+            if (discarding) putBack();
+            discarding = false;
+        });
+    }
+
+    // ── Keys ──
+
+    saveBtn.addEventListener('click', save);
+
+    document.addEventListener('keydown', function (e) {
+        if (e.defaultPrevented || e.isComposing) return;
+        var isSaveKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's';
+        var isEnter = e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && isTracked(e.target);
+        if (!isSaveKey && !isEnter) return;
+        // Ctrl+S never opens the browser's own save window here
+        e.preventDefault();
+        if (e.repeat || document.querySelector('.modal.show') || isOverlayVisible()) return;
+        save();
+    });
+
+    // ── Room for the card ──
+
+    // The page is given the card's height at the bottom, so it never covers
+    // the last field (see "Save Card" in app.css)
+    function keepHeight() {
+        document.documentElement.style.setProperty('--save-card-height', card.offsetHeight + 'px');
+    }
+    new ResizeObserver(keepHeight).observe(card);
+
+    // An on-screen keyboard covers the bottom of the page without resizing it,
+    // so the card is lifted by as much as is covered. `floor` sits where the
+    // card would without that. Not when zoomed in, which looks the same from here.
+    var viewport = window.visualViewport;
+    var floor = document.createElement('div');
+    floor.className = 'save-card-floor';
+    document.body.appendChild(floor);
+    function liftCard() {
+        var covered = viewport.scale > 1.01 ? 0
+            : Math.max(0, floor.getBoundingClientRect().bottom - viewport.height - viewport.offsetTop);
+        document.documentElement.style.setProperty('--save-card-lift', Math.round(covered) + 'px');
+    }
+    if (viewport) {
+        viewport.addEventListener('resize', liftCard);
+        viewport.addEventListener('scroll', liftCard);
+    }
+
+    return api;
+})();

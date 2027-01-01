@@ -1,0 +1,569 @@
+// The save card, on each page that has one: the file editor, Properties,
+// Settings and Backups. Used by browser.mjs, on a stopped vanilla server with
+// the page signed in.
+
+import { assert, assertStatus, sleep } from './lib.mjs';
+
+export async function savingSteps({ run, page, api, server: { id, name }, pageProblems }) {
+    const readFile = async (path) => (await api('GET', `/servers/${id}/file?path=${encodeURIComponent(path)}`)).body?.file?.content;
+    const property = async (key) => new RegExp(`^${key}=(.*)$`, 'm').exec(await readFile('server.properties'))?.[1];
+    const getServer = async () => (await api('GET', `/servers/${id}`)).body.server;
+    const listBackups = async () => (await api('GET', `/servers/${id}/backups`)).body.backups;
+    const value = (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)}).value`);
+    const assertClean = async (what) => {
+        const problems = await pageProblems();
+        assert(problems.length === 0, `${what}:\n${problems.join('\n')}`);
+    };
+
+    const isShown = () => page.eval(`document.getElementById('save-card').checkVisibility({ visibilityProperty: true })`);
+    const cardComes = () => page.waitFor(`document.getElementById('save-card').classList.contains('show')`, { timeoutMs: 5000, what: 'the save card' });
+    const cardGoes = (timeoutMs = 30_000) => page.waitFor(
+        `!document.getElementById('save-card').checkVisibility({ visibilityProperty: true })`, { timeoutMs, what: 'the save card to go' });
+    // The toasts since the last call
+    const takeToasts = () => page.eval(`[...document.querySelectorAll('.toast')].map((t) => {
+        const text = t.querySelector('.toast-body').textContent.trim();
+        t.remove();
+        return text;
+    })`);
+    const assertToasts = async (...want) => {
+        const got = await takeToasts();
+        assert(JSON.stringify(got) === JSON.stringify(want), `toasts: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    };
+    // Where the page sends its saves, and in place of an answer, a failure for
+    // the addresses ending in one of `fail`
+    const watchSaves = (...fail) => page.eval(`(() => {
+        window.savedTo = [];
+        window.realFetch ??= window.apiFetch;
+        window.apiFetch = (path, options) => {
+            if (options?.method !== 'POST') return realFetch(path, options);
+            savedTo.push(path.split('/').pop());
+            if (${JSON.stringify(fail)}.includes(path.split('/').pop())) {
+                return Promise.resolve({ ok: false, status: 500, data: { error: 'No, says the test.' } });
+            }
+            return realFetch(path, options);
+        };
+    })()`);
+    const assertSavedTo = async (...want) => {
+        const got = await page.eval('savedTo');
+        assert(got.join() === want.join(), `saved to ${got.join() || 'nothing'}, not ${want.join()}`);
+    };
+
+    const editor = `/servers/${id}/edit-file?path=ci-dir/notes.txt`;
+    const seedFile = async (content) => assertStatus(
+        await api('POST', `/servers/${id}/edit-file`, { filePath: 'ci-dir/notes.txt', content }), 200, 'seed file');
+
+    await run.step('saves a file and stays in the editor', async () => {
+        await seedFile('before\n');
+        await page.goto(editor);
+        assert(!await isShown(), 'the save card is there before anything is changed');
+        await page.type('#file-editor', 'after, from the browser\n');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        assert(await page.eval('location.pathname + location.search') === editor, 'saving left the page');
+        assert(await readFile('ci-dir/notes.txt') === 'after, from the browser\n', `file holds ${JSON.stringify(await readFile('ci-dir/notes.txt'))}`);
+        await assertToasts('File saved.');
+
+        // What was saved is what counts from here on
+        await page.type('#file-editor', 'before\n');
+        await cardComes();
+        await page.type('#file-editor', 'after, from the browser\n');
+        await cardGoes();
+        await assertClean('the file editor');
+    });
+
+    await run.step('asks before it cancels changes to a file', async () => {
+        await seedFile('as it was\n');
+        await page.goto(editor);
+        await page.type('#file-editor', 'typed');
+        await cardComes();
+        const dialog = (open) => page.waitFor(`getComputedStyle(document.getElementById('discardModal')).display === '${open ? 'block' : 'none'}'`,
+            { what: `the dialog to ${open ? 'open' : 'close'}` });
+        await page.click('#save-card-cancel');
+        await dialog(true);
+        await sleep(500);
+        await page.click('#discardModal .btn-secondary');
+        await dialog(false);
+        assert(await value('#file-editor') === 'typed' && await isShown(), 'Keep Editing lost the changes');
+        // Discard works at once, while the dialog is still opening
+        await page.eval(`document.getElementById('save-card-cancel').click(); document.getElementById('discard-btn').click();`);
+        await dialog(false);
+        await cardGoes();
+        assert(await value('#file-editor') === 'as it was\n', 'Discard kept the changes');
+        assert(await readFile('ci-dir/notes.txt') === 'as it was\n', 'the file was saved');
+        await assertClean('the file editor after Cancel');
+    });
+
+    await run.step('works the save card by keyboard', async () => {
+        await seedFile('one\n');
+        await page.goto(editor);
+        await page.eval(`window.announced = [];
+            new MutationObserver(() => announced.push(document.getElementById('save-card-status').textContent))
+                .observe(document.getElementById('save-card-status'), { childList: true })`);
+        const focused = () => page.eval(`document.activeElement.id`);
+        await page.type('#file-editor', 'two\n');
+        await page.insert('three\n');
+        await cardComes();
+        assert(await focused() === 'file-editor', `the card took the focus: ${await focused()}`);
+        assert((await page.eval('announced')).join() === 'You have unsaved changes.', `read out: ${await page.eval('announced.join()')}`);
+
+        // Escape then Tab leaves the editor, and the card comes next
+        await page.press('Escape');
+        assert(await isShown(), 'Escape closed the card');
+        await page.press('Tab');
+        assert(await focused() === 'save-card-cancel', `Tab went to ${await focused()}`);
+        await page.press('Tab');
+        assert(await focused() === 'save-card-save', `Tab went to ${await focused()}`);
+        await page.press('Enter');
+        await cardGoes();
+        assert(await readFile('ci-dir/notes.txt') === 'two\nthree\n', 'Enter on Save didn\'t save');
+        assert(await focused() === 'file-editor', `after saving, the focus is on ${await focused()}`);
+
+        await page.press('Tab');
+        assert(/ {4}/.test(await value('#file-editor')), 'Tab didn\'t add spaces');
+        await cardComes();
+        await page.press('s', { ctrl: true });
+        await cardGoes();
+        assert(/ {4}/.test(await readFile('ci-dir/notes.txt')), 'Ctrl+S didn\'t save');
+        await assertClean('the file editor by keyboard');
+    });
+
+    await run.step('keeps everything typed when a save fails', async () => {
+        await seedFile('safe\n');
+        await page.goto(editor);
+        await watchSaves('edit-file');
+        await page.type('#file-editor', 'not lost\n');
+        await cardComes();
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+        assert(await value('#file-editor') === 'not lost\n' && await isShown(), 'the failed save lost the changes');
+        assert(await page.eval(`!document.getElementById('save-card-save').disabled && !document.getElementById('save-card-cancel').disabled`),
+            'the card stayed locked after a failed save');
+        await assertToasts('No, says the test.');
+        await watchSaves();
+        await page.click('#save-card-save');
+        await cardGoes();
+        assert(await readFile('ci-dir/notes.txt') === 'not lost\n', 'the second try didn\'t save');
+        await assertToasts('File saved.');
+    });
+
+    await run.step('shows what was saved after Back', async () => {
+        await seedFile('the old text\n');
+        await page.goto(editor);
+        await page.type('#file-editor', 'the new text\n');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await page.navigation(() => page.click('a[href$="/backups"]'));
+        // Chrome may bring the page back as it was, or load it again
+        await page.eval('history.back()');
+        await page.waitFor(`location.pathname.endsWith('/edit-file')`, { what: 'the editor to come back' });
+        await sleep(1000);
+        await page.settle();
+        assert(await value('#file-editor') === 'the new text\n', `Back shows ${JSON.stringify(await value('#file-editor'))}`);
+        assert(!await isShown(), 'Back says there are unsaved changes');
+    });
+
+    await run.step('asks before leaving with unsaved changes', async () => {
+        await seedFile('here to stay\n');
+        for (const [path, field] of [[editor, '#file-editor'], [`/servers/${id}/properties`, '[name="max-players"]'],
+            [`/servers/${id}/edit`, '#name'], [`/servers/${id}/backups`, '#retentionCount']]) {
+            await page.goto(path);
+            const before = await value(field);
+            await page.type(field, '7');
+            await cardComes();
+            // Browsers only ask someone who has used the page
+            await page.press('ArrowDown');
+            await page.type(field, '7');
+            page.takeLeaveWarnings();
+            await page.staying(() => page.click('#server-back-link'));
+            assert(page.takeLeaveWarnings() === 1, `${path} didn't ask`);
+            assert(await value(field) === '7' && await isShown(), `${path} lost the changes`);
+
+            await page.type(field, before);
+            await cardGoes();
+            await page.navigation(() => page.click('#server-back-link'));
+            assert(page.takeLeaveWarnings() === 0, `${path} asked with nothing to save`);
+        }
+    });
+
+    await run.step('saves Properties', async () => {
+        await page.goto(`/servers/${id}/properties`);
+        await page.type('[name="max-players"]', '12');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        assert(await property('max-players') === '12', 'max-players not saved');
+        assert(await property('online-mode') === 'true' && await property('pvp') === 'true', 'the save switched other toggles off');
+        await assertToasts('Properties saved.');
+        assert(!await page.eval(`document.querySelector('.modal.show')`), 'a stopped server was offered a restart');
+        await assertClean('the Properties page');
+    });
+
+    await run.step('saves Properties behind a restore-point backup', async () => {
+        const before = (await listBackups()).length;
+        await page.goto(`/servers/${id}/properties`);
+        await page.type('[name="max-players"]', '13');
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await page.waitFor(`document.getElementById('save-card-save').textContent.includes('Saving…')`, { timeoutMs: 2000, what: '"Saving…"' }).catch((err) => {
+            // A small server can be done already
+            if (!/timed out/.test(err.message)) throw err;
+        });
+        await cardGoes(120_000);
+        assert(await property('max-players') === '13', 'max-players not saved');
+        const backups = await listBackups();
+        assert(backups.length === before + 1 && backups.some((b) => b.name === 'Pre-properties backup'),
+            `backups: ${backups.map((b) => b.name).join(', ')}`);
+        assert(await page.eval(`!document.getElementById('saveBackup').checked`), 'the box is still ticked');
+        await assertClean('the Properties page after a restore-point save');
+    });
+
+    await run.step('saves the toggles', async () => {
+        await page.goto(`/servers/${id}/properties`);
+        await page.click('[name="pvp"]');
+        await page.click('[name="allow-flight"]');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        assert(await property('pvp') === 'false' && await property('allow-flight') === 'true', 'Properties toggles not saved');
+        assert(await property('online-mode') === 'true', 'the save switched another toggle off');
+        // Cancel puts a toggle back
+        await page.click('[name="pvp"]');
+        await cardComes();
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        assert(!await page.eval(`document.querySelector('[name="pvp"]').checked`), 'Cancel left the toggle on');
+
+        await page.goto(`/servers/${id}/edit`);
+        const line = () => page.eval(`document.getElementById('statusPagePublic-help').innerText.trim()`);
+        for (const toggle of ['autoRestart', 'autoStart', 'statusPagePublic']) {
+            const before = (await getServer())[toggle];
+            await page.click(`#${toggle}`);
+            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: `${toggle} to save` });
+            const after = await getServer();
+            assert(!!after[toggle] === !before, `${toggle} was ${before}, now ${after[toggle]}`);
+            assert(await line() === (after.statusPagePublic ? 'Anyone can see this server on the status page.' : 'Only people with the direct link can see it.'),
+                `the status page is ${after.statusPagePublic ? 'public' : 'unlisted'}, but it says: ${await line()}`);
+            await takeToasts();
+        }
+        assert(!await isShown(), 'a toggle that saves at once brought up the save card');
+
+        // On, then off again, each read back from a fresh load of the page
+        for (const on of [true, false]) {
+            await page.goto(`/servers/${id}/backups`);
+            await page.click('#scheduleEnabled');
+            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to save' });
+            await page.goto(`/servers/${id}/backups`);
+            assert(await page.eval(`document.getElementById('scheduleEnabled').checked`) === on, `the schedule isn't ${on ? 'on' : 'off'}`);
+        }
+        await assertClean('the toggles');
+    });
+
+    const openAdvanced = async () => {
+        await page.click('a[href="#advancedOptions"]');
+        await page.waitFor(`document.getElementById('advancedOptions').classList.contains('show')`, { what: 'Advanced Options to open' });
+    };
+
+    await run.step('saves everything changed on Settings at once', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await watchSaves();
+        await openAdvanced();
+        await page.type('#javaArgs', '-Dci=1');
+        await page.type('#seed', 'ci seed');
+        await page.type('#memory', '1536');
+        await page.type('#motd-input', 'Hello from CI');
+        await page.type('#advertisedIp', 'play.example.com');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await assertSavedTo('edit', 'advertisedip', 'motd');
+        await assertToasts('Settings saved.');
+        let server = await getServer();
+        assert(server.memory === 1536 && server.name === name && server.javaArgs === '-Dci=1' && server.seed === 'ci seed',
+            `saved ${JSON.stringify({ memory: server.memory, name: server.name, javaArgs: server.javaArgs, seed: server.seed })}`);
+        assert(server.advertisedIp === 'play.example.com', `advertised IP ${server.advertisedIp}`);
+        assert(await property('motd') === 'Hello from CI', `MOTD ${await property('motd')}`);
+        assert(await page.eval(`document.getElementById('server-memory-label').textContent`) === '1536', 'the page\'s header kept the old memory');
+
+        // A new name reaches the rest of the page
+        const renamed = `${name} 2`;
+        for (const to of [renamed, name]) {
+            await page.type('#name', to);
+            await cardComes();
+            await page.click('#save-card-save');
+            await cardGoes();
+            const shown = await page.eval(`[document.getElementById('server-name-label').textContent, document.getElementById('dup-name').value,
+                document.getElementById('template-name').value, String(document.title.includes(${JSON.stringify(renamed)}))].join('|')`);
+            assert(shown.startsWith(`${to}|${to} `) && shown.endsWith(`|${to}|${to === renamed}`), `after the name ${to}: ${shown}`);
+            await takeToasts();
+        }
+
+        // Each part is saved only when it has changed
+        for (const [field, text, to, toast] of [['#motd-input', 'Only this', 'motd', 'MOTD saved.'],
+            ['#advertisedIp', ' ', 'advertisedip', 'Advertised IP cleared.'], ['#memory', '1024', 'edit', 'Settings saved.']]) {
+            await watchSaves();
+            await page.type(field, text);
+            await cardComes();
+            await page.press('s', { ctrl: true });
+            await cardGoes();
+            await assertSavedTo(to);
+            await assertToasts(toast);
+        }
+        server = await getServer();
+        assert(server.memory === 1024 && server.javaArgs === '-Dci=1' && server.seed === 'ci seed' && !server.advertisedIp,
+            `then saved ${JSON.stringify({ memory: server.memory, javaArgs: server.javaArgs, seed: server.seed, ip: server.advertisedIp })}`);
+        assert(await property('motd') === 'Only this', `then the MOTD is ${await property('motd')}`);
+        await assertClean('the Settings page');
+    });
+
+    await run.step('keeps the save card for the part of Settings that failed', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await watchSaves('motd');
+        await page.type('#seed', 'part one');
+        await page.type('#motd-input', 'Part two');
+        await cardComes();
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+        await assertToasts('No, says the test.', 'Settings saved.');
+        assert(await isShown() && await value('#motd-input') === 'Part two', 'the failed part was lost');
+        assert((await getServer()).seed === 'part one', 'the other part wasn\'t saved');
+        await watchSaves();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await assertSavedTo('motd');
+        assert(await property('motd') === 'Part two', 'the second try didn\'t save the MOTD');
+        await assertToasts('MOTD saved.');
+    });
+
+    await run.step('offers the restart once every part of Settings is saved', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await page.eval('window.offers = 0; window.offerRestart = () => { offers++; }');
+        await watchSaves('advertisedip');
+        await page.type('#seed', 'needs a restart');
+        await page.type('#advertisedIp', 'retry.example.com');
+        await cardComes();
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+        assert(await page.eval('offers') === 0, 'a restart was offered with a part still to save');
+        await watchSaves();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await assertSavedTo('advertisedip');
+        assert(await page.eval('offers') === 1, `${await page.eval('offers')} restarts offered`);
+
+        // Also when the part that failed is put back by hand
+        await watchSaves('advertisedip');
+        await page.type('#seed', 'needs another');
+        await page.type('#advertisedIp', 'refused.example.com');
+        await cardComes();
+        await takeToasts();
+        await page.click('#save-card-save');
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+        await page.type('#advertisedIp', 'retry.example.com');
+        await cardGoes();
+        assert(await page.eval('offers') === 1, 'a restart was offered while still typing');
+        await page.press('Tab');
+        assert(await page.eval('offers') === 2, `${await page.eval('offers')} restarts offered after putting it back`);
+
+        // And when the field was never left, so it's the same as when it was entered
+        await page.type('#seed', 'and another');
+        await page.eval(`document.getElementById('advertisedIp').focus(); document.getElementById('advertisedIp').select();`);
+        await page.insert('refused.example.com');
+        await cardComes();
+        await takeToasts();
+        await page.press('s', { ctrl: true });
+        await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the error' });
+        await page.eval(`document.getElementById('advertisedIp').select()`);
+        await page.insert('retry.example.com');
+        await cardGoes();
+        assert(await page.eval('offers') === 2, 'a restart was offered before the field was left');
+        await page.press('Tab');
+        assert(await page.eval('offers') === 3, `${await page.eval('offers')} restarts offered after leaving the field`);
+        await watchSaves();
+    });
+
+    await run.step('stays on Settings with unsaved changes after saving a template', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await page.type('#motd-input', 'Not saved yet');
+        await cardComes();
+        await page.type('#template-name', 'CI unsaved');
+        await page.click('#template-btn');
+        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the template to save' });
+        assert(await page.eval('location.pathname') === `/servers/${id}/edit` && await value('#motd-input') === 'Not saved yet' && await isShown(),
+            'saving a template lost the changes');
+        assert(await page.eval('!isOverlayVisible()'), 'the page is still covered');
+        const template = (await api('GET', '/templates')).body.templates.find((t) => t.name === 'CI unsaved');
+        assertStatus(await api('DELETE', `/templates/${template.id}`), 200, 'delete the template');
+        await page.click('#save-card-cancel');
+        await cardGoes();
+    });
+
+    await run.step('notices a group picked from the list', async () => {
+        const { group } = await getServer();
+        assertStatus(await api('POST', `/servers/${id}/group`, { group: 'CI Pick' }), 200, 'set a group');
+        await page.goto(`/servers/${id}/edit`);
+        await openAdvanced();
+        await page.type('#group', 'Pick');
+        await cardComes();
+        // Back to the saved one, by picking it
+        assert(await page.eval(`(() => {
+            const row = [...document.querySelectorAll('.group-picker-list button')].find((b) => b.title === 'CI Pick');
+            row?.click();
+            return !!row;
+        })()`), 'the group isn\'t in the list');
+        assert(await value('#group') === 'CI Pick', `picked ${await value('#group')}`);
+        await cardGoes();
+        assertStatus(await api('POST', `/servers/${id}/group`, { group: group || '' }), 200, 'put the group back');
+    });
+
+    await run.step('makes one backup before everything changed on Settings', async () => {
+        const before = (await listBackups()).length;
+        await page.goto(`/servers/${id}/edit`);
+        const offered = () => page.eval(`document.getElementById('saveBackup').checkVisibility()`);
+        await page.type('#advertisedIp', 'backup.example.com');
+        await cardComes();
+        assert(!await offered(), 'a backup is offered for the advertised IP alone');
+        await page.type('#seed', 'after a backup');
+        await page.type('#motd-input', 'After a backup');
+        assert(await offered(), 'no backup is offered');
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await cardGoes(120_000);
+        assert((await listBackups()).length === before + 1, `${(await listBackups()).length - before} backups`);
+        const server = await getServer();
+        assert(server.seed === 'after a backup' && server.advertisedIp === 'backup.example.com' && await property('motd') === 'After a backup',
+            `saved ${server.seed}, ${server.advertisedIp}, ${await property('motd')}`);
+
+        // The backup comes before the advertised IP too
+        await watchSaves();
+        await page.type('#advertisedIp', 'after.example.com');
+        await page.type('#motd-input', 'Last of all');
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await cardGoes(120_000);
+        await assertSavedTo('properties', 'advertisedip');
+
+        // The MOTD alone is saved behind one too
+        await page.type('#motd-input', 'Line one\nLíne two');
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await cardGoes(120_000);
+        assert((await listBackups()).length === before + 3, 'no backup before the MOTD');
+        assert(await property('motd') === 'Line one\\nL\\u00edne two', `MOTD ${await property('motd')}`);
+
+        // Also when the file has no line for it yet
+        const without = (await readFile('server.properties')).replace(/^motd=.*\r?\n/m, '');
+        assertStatus(await api('POST', `/servers/${id}/edit-file`, { filePath: 'server.properties', content: without }), 200, 'remove the MOTD');
+        assert(await property('motd') === undefined, 'the MOTD line is still there');
+        await page.type('#motd-input', 'A new line');
+        await cardComes();
+        await page.click('#saveBackup');
+        await page.click('#save-card-save');
+        await cardGoes(120_000);
+        assert(await property('motd') === 'A new line', `with no line for it, the MOTD is ${await property('motd')}`);
+        await assertClean('the Settings page after restore-point saves');
+    });
+
+    await run.step('opens Advanced Options at a field that can\'t be saved', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await watchSaves();
+        await openAdvanced();
+        const before = await value('#memory');
+        await page.type('#memory', '1');
+        await page.click('a[href="#advancedOptions"]');
+        await page.waitFor(`document.getElementById('advancedOptions').className === 'mt-3 collapse'`, { what: 'Advanced Options to close' });
+        await page.click('#save-card-save');
+        await page.waitFor(`document.activeElement.id === 'memory'`, { what: 'the memory field to be shown' });
+        await assertSavedTo();
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        assert(await value('#memory') === before, `Cancel gave ${await value('#memory')}`);
+        await assertClean('the Settings page');
+    });
+
+    await run.step('saves the backup schedule and retention from one card', async () => {
+        await page.goto(`/servers/${id}/backups`);
+        await watchSaves();
+        await page.type('#retentionCount', '3');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await assertSavedTo('backup-retention');
+        await assertToasts('Backup retention saved.');
+
+        await page.click('#scheduleEnabled');
+        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn on' });
+        await takeToasts();
+        await watchSaves();
+        await page.type('#countdownMinutes', '9');
+        await page.type('#retentionDays', '30');
+        await cardComes();
+        await page.click('#save-card-save');
+        await cardGoes();
+        await assertSavedTo('backup-schedule', 'backup-retention');
+        await assertToasts('Backup settings saved.');
+        await page.goto(`/servers/${id}/backups`);
+        const now = await page.eval(`['countdownMinutes', 'retentionCount', 'retentionDays'].map((f) => document.getElementById(f).value).join()`);
+        assert(now === '9,3,30', `the page now has ${now}`);
+        await page.click('#scheduleEnabled');
+        await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to turn off' });
+        await assertClean('the Backups page');
+    });
+
+    await run.step('follows the retention a restored backup brings back', async () => {
+        const retention = (retentionCount) => api('POST', `/servers/${id}/backup-retention`, { retentionCount, retentionDays: 30 });
+        assertStatus(await retention(7), 200, 'set the retention');
+        const before = new Set((await listBackups()).map((b) => b.id));
+        assertStatus(await api('POST', `/servers/${id}/backups`, { name: 'CI retention' }), 202, 'back up');
+        let backup;
+        for (let i = 0; i < 60 && !(backup && (await getServer()).state === 'stopped'); i++) {
+            await sleep(1000);
+            backup = (await listBackups()).find((b) => !before.has(b.id));
+        }
+        assert(backup, 'no backup');
+        assertStatus(await retention(9), 200, 'change the retention');
+
+        await page.goto(`/servers/${id}/backups`);
+        assert(await value('#retentionCount') === '9', `the page has ${await value('#retentionCount')}`);
+        assertStatus(await api('POST', `/servers/${id}/backups/${backup.id}/restore`, {}), 202, 'restore');
+        await page.waitFor(`document.getElementById('retentionCount').value === '7'`, { timeoutMs: 60_000, what: 'the restored retention' });
+        assert(!await isShown(), 'a restore brought up the save card');
+        await assertClean('the Backups page after a restore');
+    });
+
+    await run.step('never covers the last field on a phone, or slides with animations off', async () => {
+        await seedFile('on a phone\n');
+        try {
+            await page.emulate({ width: 390, height: 700, reducedMotion: true });
+            for (const [path, field] of [[`/servers/${id}/edit`, '#name'], [`/servers/${id}/properties`, '[name="max-players"]'],
+                [`/servers/${id}/backups`, '#retentionCount'], [editor, '#file-editor']]) {
+                await page.goto(path);
+                assert(await page.eval(`getComputedStyle(document.getElementById('save-card')).transform`) === 'none', `the card slides on ${path}`);
+                await page.type(field, '8');
+                await cardComes();
+                if (path !== editor) {
+                    await sleep(500);
+                    const hidden = await page.eval(`document.querySelector(${JSON.stringify(field)}).getBoundingClientRect().bottom
+                        - document.getElementById('save-card').getBoundingClientRect().top`);
+                    assert(hidden <= 0, `${path}: the card covers ${hidden} px of the field being changed`);
+                }
+                const { last, top, bottom, left, right } = await page.eval(`(async () => {
+                    scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+                    await new Promise((resolve) => setTimeout(resolve, 300));
+                    const card = document.getElementById('save-card').getBoundingClientRect();
+                    return { last: document.querySelector('.footer').getBoundingClientRect().bottom,
+                        top: card.top, bottom: innerHeight - card.bottom, left: card.left, right: innerWidth - card.right };
+                })()`);
+                assert(last <= top, `${path}: the page ends at ${last}, under the card at ${top}`);
+                assert(Math.abs(bottom) < 1 && left === 0 && Math.abs(right) < 1, `${path}: the card is ${left}, ${right} and ${bottom} from the edges`);
+            }
+        } finally {
+            await page.emulate();
+        }
+        await assertClean('the pages on a phone');
+    });
+}

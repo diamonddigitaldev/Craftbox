@@ -72,23 +72,17 @@
                                         <label for="countdownMinutes" class="form-label">Warning Countdown</label>
                                         <div class="input-group input-group-sm">
                                             <input type="number" class="form-control" id="countdownMinutes"
-                                                value="<%= schedule.countdownMinutes %>" min="1" max="30">
+                                                value="<%= schedule.countdownMinutes %>" min="1" max="30" required>
                                             <span class="input-group-text">minutes</span>
                                         </div>
                                         <div class="form-text">Chat warnings before backup starts.</div>
                                     </div>
                                 </div>
-                                <div class="d-flex flex-wrap align-items-center gap-2">
-                                    <button type="button" class="btn btn-outline-secondary btn-sm" id="save-schedule-btn"
-                                        data-server-id="<%= server.id %>">
-                                        Save Schedule
-                                    </button>
-                                    <small class="text-body-secondary" id="next-backup-text">
-                                        <% if (nextBackupAt) { %>Next backup: <span class="format-date"
-                                                data-iso="<%= nextBackupAt %>"></span>
-                                            <% } %>
-                                    </small>
-                                </div>
+                                <small class="text-body-secondary" id="next-backup-text">
+                                    <% if (nextBackupAt) { %>Next backup: <span class="format-date"
+                                            data-iso="<%= nextBackupAt %>"></span>
+                                        <% } %>
+                                </small>
                             </div>
                         </div>
                     </div>
@@ -102,24 +96,20 @@
                             </h6>
                             <small class="text-body-secondary d-block mb-3">Applied after every backup, both manual and
                                 scheduled.</small>
-                            <div class="row g-3 mb-3">
+                            <div class="row g-3">
                                 <div class="col-md-6">
                                     <label for="retentionCount" class="form-label">Keep Last N Backups</label>
                                     <input type="number" class="form-control form-control-sm" id="retentionCount"
-                                        value="<%= schedule.retentionCount %>" min="0" max="100">
+                                        value="<%= schedule.retentionCount %>" min="0" max="100" required>
                                     <div class="form-text">0 = unlimited</div>
                                 </div>
                                 <div class="col-md-6">
                                     <label for="retentionDays" class="form-label">Keep Backups From Last N Days</label>
                                     <input type="number" class="form-control form-control-sm" id="retentionDays"
-                                        value="<%= schedule.retentionDays %>" min="0" max="365">
+                                        value="<%= schedule.retentionDays %>" min="0" max="365" required>
                                     <div class="form-text">0 = unlimited. Both policies apply when set.</div>
                                 </div>
                             </div>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" id="save-retention-btn"
-                                data-server-id="<%= server.id %>">
-                                Save Retention
-                            </button>
                         </div>
                     </div>
 
@@ -337,4 +327,6 @@
             </div>
 
 
-            <%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/backups.js' ] }) %>
+            <%- include('../partials/saveCard') %>
+
+            <%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/save-card.js', '/js/backups.js' ] }) %>

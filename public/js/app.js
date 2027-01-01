@@ -164,13 +164,15 @@ function flashToast(message, type) {
 // Sharing a port is allowed; only running both at once isn't.
 document.querySelectorAll('input[data-ports-in-use]').forEach(function (input) {
     var hint = document.querySelector('[data-port-clash-for="' + input.id + '"]');
-    var ports;
-    try { ports = JSON.parse(input.dataset.portsInUse); } catch (_) { return; }
-    if (!hint || !Array.isArray(ports)) return;
+    if (!hint) return;
     var exclude = input.dataset.portExclude || null;
 
     function update() {
         var port = parseInt(input.value, 10);
+        // Read each time, as a page that saves a port keeps the list up to date
+        var ports;
+        try { ports = JSON.parse(input.dataset.portsInUse); } catch (_) { return; }
+        if (!Array.isArray(ports)) return;
         var names = ports
             .filter(function (p) { return p.id !== exclude && p.port === port; })
             .map(function (p) { return '"' + p.name + '"'; })

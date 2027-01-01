@@ -19,17 +19,17 @@ const _backHref = server.group
     : '/dashboard';
 %>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="server-nav-header" data-state="<%= server.state %>">
-    <a href="<%= _backHref %>" class="btn btn-outline-secondary btn-sm d-flex align-items-center">
+    <a href="<%= _backHref %>" id="server-back-link" class="btn btn-outline-secondary btn-sm d-flex align-items-center">
         <span class="material-icons-outlined" style="font-size: 1.25rem;">arrow_back</span>
     </a>
-    <h4 class="mb-0"><%= server.name %></h4>
+    <h4 class="mb-0" id="server-name-label"><%= server.name %></h4>
     <span class="badge bg-<%= getStateColor(server.state) %> d-flex align-items-center gap-1 server-state-badge" id="server-state-badge">
         <span class="material-icons-outlined" style="font-size: 0.875rem;" id="state-icon"><%= getStateIcon(server.state) %></span>
         <span class="icon-label" id="state-text"><%= getStateDisplayName(server.state) %></span>
     </span>
     <span class="text-body-secondary ms-2 d-flex align-items-center gap-1" style="font-size: 0.85rem;">
         <img src="/img/server-types/<%= server.serverType || 'vanilla' %>.svg" alt="" class="server-type-logo">
-        <span class="icon-label"><%= (server.serverType || 'vanilla').charAt(0).toUpperCase() + (server.serverType || 'vanilla').slice(1) %> <span id="server-version-label"><%= _displayVersion %></span> &middot; Port <%= server.port %> &middot; <%= server.memory %> MB</span>
+        <span class="icon-label"><%= (server.serverType || 'vanilla').charAt(0).toUpperCase() + (server.serverType || 'vanilla').slice(1) %> <span id="server-version-label"><%= _displayVersion %></span> &middot; Port <span id="server-port-label"><%= server.port %></span> &middot; <span id="server-memory-label"><%= server.memory %></span> MB</span>
     </span>
 </div>
 <ul class="nav nav-pills mb-3" id="server-nav">

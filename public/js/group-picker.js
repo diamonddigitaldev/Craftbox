@@ -72,6 +72,8 @@ document.querySelectorAll('input[data-group-picker]').forEach(function (inputEl)
             // Choosing a group closes the dropdown and drops focus off the field.
             listEl.classList.add('d-none');
             inputEl.blur();
+            // As leaving the field would after typing the name
+            inputEl.dispatchEvent(new Event('change', { bubbles: true }));
         }
     });
 });

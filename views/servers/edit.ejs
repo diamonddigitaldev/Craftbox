@@ -194,25 +194,6 @@ const _gate = 'stopped crashed'; %>
                                     </div>
                                 </div>
 
-                                <hr class="my-4">
-
-                                <div class="form-check mb-3">
-                                    <input class="form-check-input" type="checkbox" id="saveBackup">
-                                    <label class="form-check-label" for="saveBackup">Create backup before
-                                        saving</label>
-                                    <div class="form-text">
-                                        Takes a restore point <em>before</em> the changes are applied, so restoring it
-                                        undoes them.
-                                        <span data-hide-when="<%= _gate %>"<%- _canChangeJar ? ' class="d-none"' : '' %>>The server will be stopped for the backup and restarted afterwards.</span>
-                                    </div>
-                                </div>
-
-                                <button type="submit"
-                                    class="btn btn-success w-100 d-flex align-items-center justify-content-center gap-2"
-                                    data-validate-required>
-                                    <span class="material-icons-outlined" style="font-size: 1.25rem;">save</span>
-                                    <span class="icon-label">Save Changes</span>
-                                </button>
                             </form>
                         </div>
                     </div>
@@ -278,7 +259,7 @@ const _gate = 'stopped crashed'; %>
 
                             <!-- Editor -->
                             <div class="mb-3">
-                                <textarea class="form-control" id="motd-input" rows="2" maxlength="400"
+                                <textarea class="form-control" id="motd-input" rows="2" aria-label="MOTD" maxlength="400"
                                     placeholder="A Minecraft Server" autocomplete="off"
                                     style="resize: none;"></textarea>
                                 <div class="form-text">Two lines maximum. Use the buttons below to insert color and
@@ -356,12 +337,6 @@ const _gate = 'stopped crashed'; %>
                                 </div>
                             </div>
 
-                            <!-- Save -->
-                            <button type="button" class="btn btn-outline-secondary btn-sm" id="motd-save-btn"
-                                data-server-id="<%= server.id %>">
-                                Save MOTD
-                            </button>
-                            <div id="motd-status" class="mt-2 small"></div>
                         </div>
                     </div>
 
@@ -423,14 +398,9 @@ const _gate = 'stopped crashed'; %>
                                             help_outline
                                         </span>
                                     </label>
-                                    <div class="input-group">
-                                        <input type="text" class="form-control" id="advertisedIp" name="advertisedIp"
-                                            value="<%= server.advertisedIp || '' %>"
-                                            placeholder="e.g. play.example.com or 203.0.113.5" maxlength="253"
-                                            data-server-id="<%= server.id %>">
-                                        <button type="button" class="btn btn-outline-secondary" id="save-advertised-ip"
-                                            data-server-id="<%= server.id %>">Save</button>
-                                    </div>
+                                    <input type="text" class="form-control" id="advertisedIp" name="advertisedIp"
+                                        value="<%= server.advertisedIp || '' %>"
+                                        placeholder="e.g. play.example.com or 203.0.113.5" maxlength="253">
                                     <div class="form-text">Override the IP shown on the status page. Leave blank to use
                                         the Craftbox hostname automatically.</div>
                                 </div>
@@ -803,7 +773,9 @@ const _gate = 'stopped crashed'; %>
             </div>
 
 
+            <%- include('../partials/saveCard', { backup: true, state: server.state }) %>
+
             <%- include('../partials/version-picker-modal') %>
 
-            <%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/version-picker.js', '/js/edit.js'
-                , '/js/motd.js', '/js/restart-modal.js', '/js/group-picker.js' ] }) %>
+            <%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/version-picker.js', '/js/save-card.js', '/js/restart-modal.js'
+                , '/js/edit.js', '/js/motd.js', '/js/group-picker.js' ] }) %>

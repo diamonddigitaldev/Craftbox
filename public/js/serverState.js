@@ -115,6 +115,15 @@
     }).observe(navHeader, { attributes: true, attributeFilter: ['data-state'] });
 })();
 
+// ── The name, port and memory in the nav header ──
+// For a page that saves them and stays open. Takes any of { name, port, memory }.
+function showServerFacts(facts) {
+    ['name', 'port', 'memory'].forEach(function (key) {
+        var label = document.getElementById('server-' + key + '-label');
+        if (label && facts[key]) label.textContent = facts[key];
+    });
+}
+
 // ── Live version label ──
 // The nav header's "<Type> <version>" text goes stale when a version upgrade
 // finishes. Runs on every server sub-page, including the console page (where
