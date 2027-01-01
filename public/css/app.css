@@ -798,7 +798,7 @@ td > .material-icons-outlined {
     min-width: 0;
     padding: 0;
     line-height: 1.5rem;
-    text-wrap: pretty;
+    text-wrap: balance;
 }
 
 @supports (text-box: trim-both cap alphabetic) {

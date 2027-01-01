@@ -109,6 +109,7 @@ document.querySelectorAll('.format-date[data-iso]').forEach(function (el) {
 // Initialize Bootstrap toasts (auto-show flash messages)
 var TOAST_DELAY_MS = 4500;
 document.querySelectorAll('.toast').forEach(function (el) {
+    el.addEventListener('hidden.bs.toast', function () { el.remove(); });
     new bootstrap.Toast(el, { delay: TOAST_DELAY_MS }).show();
 });
 
