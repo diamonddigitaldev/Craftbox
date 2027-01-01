@@ -79,6 +79,8 @@ jobs:
   publish_image:
     name: Publish image
     needs: [ci, ci_extended]
+    # Waits for approval, and holds the Docker Hub secrets
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
