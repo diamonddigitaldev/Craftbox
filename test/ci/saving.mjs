@@ -706,9 +706,16 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             await page.type('#seed', 'first');
             await cardComes();
             await watchButton();
+            // Typed from inside the page, as the moment is short
+            await page.eval(`new MutationObserver((_, watcher) => {
+                if (!document.getElementById('save-card-save').textContent.includes('Saved!')) return;
+                watcher.disconnect();
+                const seed = document.getElementById('seed');
+                seed.value = 'second';
+                seed.dispatchEvent(new Event('input', { bubbles: true }));
+            }).observe(document.getElementById('save-card-save'), { childList: true })`);
             await page.click('#save-card-save');
             await savedShows();
-            await page.type('#seed', 'second');
             await sleep(900);
             assert(await isShown() && await page.eval(`gone === 0 && offers.length === 0 && saveCard.hasChanges()
                 && document.querySelector('#save-card-save .icon-label').textContent === 'Save' && !document.getElementById('save-card-save').disabled
@@ -718,6 +725,16 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             assert((await getServer()).seed === 'second', 'the change made meanwhile was lost');
             // The restart waits until the card has gone
             assert(await page.eval('offers.join()') === 'false', `restarts offered: ${await page.eval('offers.join()')}`);
+            // And for another dialog
+            await page.type('#seed', 'third');
+            await cardComes();
+            await page.eval(`document.body.insertAdjacentHTML('beforeend', '<div class="modal show" id="in-the-way"></div>')`);
+            await page.click('#save-card-save');
+            await cardGoes();
+            await sleep(700);
+            assert(await page.eval('offers.length') === 1, 'the restart was offered over another dialog');
+            await page.eval(`document.getElementById('in-the-way').remove()`);
+            await page.waitFor('offers.length === 2', { what: 'the restart offer' });
             await takeToasts();
 
             await watchSaves('edit');

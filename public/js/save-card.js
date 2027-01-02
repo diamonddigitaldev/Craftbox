@@ -147,8 +147,15 @@ var saveCard = (function () {
         leaving = setTimeout(function () {
             leaving = null;
             toggleCard(false);
-            finish();
+            finishWhenClear();
         }, 500);
+    }
+
+    // Another dialog, or the overlay, may have come up meanwhile
+    function finishWhenClear() {
+        if (visible || saving || leaving) return;
+        if (document.querySelector('.modal.show') || isOverlayVisible()) setTimeout(finishWhenClear, 500);
+        else finish();
     }
 
     // The card can come up over the field being changed. A tall one, such as
