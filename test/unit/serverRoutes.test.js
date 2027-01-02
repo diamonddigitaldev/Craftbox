@@ -242,6 +242,33 @@ test('the MOTD and icon can be sent to /edit without the settings', async () => 
     assert.match(propertiesOf(id), /^motd=A Minecraft Server$/m);
 });
 
+test('a backup made for the switches holds what they were before', async () => {
+    const { restoreBackup, listBackups } = require('../../src/mc/BackupManager');
+    const id = await addServer({ autoRestart: false, autoStart: false, statusPagePublic: true, advertisedIp: 'old.example.com', memory: 2048 });
+    const edit = (body) => post(`/api/v1/servers/${id}/edit`, body);
+    const values = async () => {
+        const s = await db.serversDb.get(`server_${id}`);
+        return [s.autoRestart, s.autoStart, s.statusPagePublic, s.advertisedIp, s.memory];
+    };
+    const report = await savedBehindBackup(id, () => edit({ autoRestart: true, autoStart: 'true', statusPagePublic: 'false', advertisedIp: ' new.example.com ', backup: true }));
+    assert.equal(report.status, 'complete');
+    assert.deepEqual(await values(), [true, true, false, 'new.example.com', 2048]);
+    const [backup] = await listBackups(id);
+    await restoreBackup(id, backup.id);
+    // A restore leaves auto-start as it is
+    assert.deepEqual(await values(), [false, true, true, 'old.example.com', 2048]);
+
+    // Without a backup, and with a value that isn't one
+    const res = await edit({ autoRestart: true, advertisedIp: null });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).server.autoRestart, true);
+    assert.deepEqual(await values(), [true, true, true, null, 2048]);
+    const wrong = await edit({ autoRestart: 'yes', backup: true });
+    assert.equal(wrong.status, 400);
+    assert.equal((await wrong.json()).error, 'autoRestart must be true or false.');
+    assert.equal(backupsOf(id), 1);
+});
+
 test('a wrong icon or setting is refused before anything is stopped or saved', async (t) => {
     const id = await addServer();
     t.mock.method(serverManager, 'getProcess', () => ({ state: 'running', config: {}, waitForState: async () => {} }));

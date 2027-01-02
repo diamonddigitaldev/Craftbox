@@ -908,9 +908,7 @@ td > .material-icons-outlined {
     margin: 0;
 }
 
-.save-card.no-backup .save-card-backup,
 .save-card:not(:has(#saveBackup:checked)) .save-card-help,
-.save-card.no-backup .save-card-help,
 .save-card-help:has(> .d-none) {
     display: none;
 }

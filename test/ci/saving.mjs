@@ -710,9 +710,17 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         const before = (await listBackups()).length;
         await page.goto(`/servers/${id}/edit`);
         const offered = () => page.eval(`document.getElementById('saveBackup').checkVisibility()`);
+        // Whatever changed, even a switch alone
+        for (const toggle of ['#autoRestart', '#autoStart', '#statusPagePublic']) {
+            await page.click(toggle);
+            await cardComes();
+            assert(await offered(), `no backup is offered for ${toggle} alone`);
+            await page.click(toggle);
+            await cardGoes();
+        }
         await page.type('#advertisedIp', 'backup.example.com');
         await cardComes();
-        assert(!await offered(), 'a backup is offered for the advertised IP alone');
+        assert(await offered(), 'no backup is offered for the advertised IP alone');
         await page.type('#seed', 'after a backup');
         await page.type('#motd-input', 'After a backup');
         assert(await offered(), 'no backup is offered');
@@ -724,15 +732,23 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         assert(server.seed === 'after a backup' && server.advertisedIp === 'backup.example.com' && await property('motd') === 'After a backup',
             `saved ${server.seed}, ${server.advertisedIp}, ${await property('motd')}`);
 
-        // The backup comes before the advertised IP too
+        // The backup comes before the address and the switches too
+        await takeToasts();
         await watchSaves();
         await page.type('#advertisedIp', 'after.example.com');
-        await page.type('#motd-input', 'Last of all');
+        await page.click('#autoRestart');
+        await page.click('#statusPagePublic');
         await cardComes();
         await page.click('#saveBackup');
         await page.click('#save-card-save');
         await cardGoes(120_000);
-        await assertSavedTo('edit', 'advertisedip');
+        await assertSavedTo('edit');
+        await assertToasts('Backup created and settings saved.');
+        const now = await getServer();
+        assert(now.advertisedIp === 'after.example.com' && !!now.autoRestart === !server.autoRestart
+            && !!now.statusPagePublic === !server.statusPagePublic && !!now.autoStart === !!server.autoStart, 'the switches weren\'t saved behind the backup');
+        assert((await listBackups()).length === before + 2, 'no backup before the switches');
+        assert(!await page.eval(`document.getElementById('saveBackup').checked`), 'the box is still ticked after the save');
 
         // The MOTD alone is saved behind one too
         await page.type('#motd-input', 'Line one\nLíne two');

@@ -164,7 +164,6 @@
         fields: [input],
         filled: true,
         saved: 'MOTD saved.',
-        backup: true,
         what: 'MOTD',
         values: function () {
             var lines = input.value.split('\n');

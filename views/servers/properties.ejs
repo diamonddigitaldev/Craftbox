@@ -11,11 +11,6 @@
             <p class="text-body-secondary mb-0">This server has no readable <code>server.properties</code> file yet.</p>
         </div>
         <% } else { %>
-        <div class="alert alert-info d-flex align-items-center gap-2 mb-3">
-            <span class="material-icons-outlined">info</span>
-            <span class="icon-label">Changes take effect on next server restart.</span>
-        </div>
-
         <form id="properties-form" data-server-id="<%= server.id %>" novalidate>
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 

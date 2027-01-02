@@ -156,7 +156,7 @@ The [WebSocket](#websocket-protocol) is the live feed, but it does not accept be
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/servers/:id/edit` | Edit config. Body: `{name, port, memory, javaArgs?, gamemode?, difficulty?, levelType?, seed?, group?, version?, customJarUrl?, motd?, icon?, backup?}`. `motd` and `icon` save the MOTD and [icon](#icon) in the same request, and can be sent without the rest: see [The MOTD and icon with other settings](#the-motd-and-icon-with-other-settings). Version changes must be upgrades (release versions compare numerically; snapshot/pre-release versions compare by the provider's chronological ordering) and require the server stopped (`409` otherwise); may download a new jar. Returns `{"success": true, "server": {...}, "versionChanged": bool, "jarChanged": bool, "warnings": [...]}` (see [Shared ports](#shared-ports)). With `backup: true` it returns `202` instead: see [Restore-point backups](#restore-point-backups) |
+| POST | `/servers/:id/edit` | Edit config. Body: `{name, port, memory, javaArgs?, gamemode?, difficulty?, levelType?, seed?, group?, version?, customJarUrl?, motd?, icon?, autoRestart?, autoStart?, statusPagePublic?, advertisedIp?, backup?}`. The six before `backup` can be sent without the rest: see [Everything on Settings in one request](#everything-on-settings-in-one-request). Version changes must be upgrades (release versions compare numerically; snapshot/pre-release versions compare by the provider's chronological ordering) and require the server stopped (`409` otherwise); may download a new jar. Returns `{"success": true, "server": {...}, "versionChanged": bool, "jarChanged": bool, "warnings": [...]}` (see [Shared ports](#shared-ports)). With `backup: true` it returns `202` instead: see [Restore-point backups](#restore-point-backups) |
 | POST | `/servers/:id/group` | Assign the dashboard group. Body: `{group}` (empty/null to ungroup). Returns `{"group": ..., "color": ...}` — `color` is the group's folder color (null when ungrouped) |
 | POST | `/servers/:id/autorestart` | Body: `{enabled: bool}`. Returns `{"autoRestart": bool}` |
 | POST | `/servers/:id/autostart` | Body: `{enabled: bool}`. Returns `{"autoStart": bool}` |
@@ -230,14 +230,16 @@ The response is `202 {"success": true, "status": "started"}` instead of the endp
 
 > `POST /restart` and `POST /upgrade-jar` also take a `backup` flag. On `/upgrade-jar` it is likewise a true restore point (taken before the jar is replaced). On `/restart` it is only a pre-restart snapshot — by then any settings change has already been saved.
 
-### The MOTD and icon with other settings
+### Everything on Settings in one request
 
-`POST /edit` also takes `motd` and `icon`, so that one request, one backup and one restart cover them all. Both are optional, and can be sent without `name`, `port` and `memory`; any other field still needs those three.
+`POST /edit` also takes what has a route of its own, so that one request, one backup and one restart cover it all. These are optional, and can be sent without `name`, `port` and `memory`; any other field still needs those three.
 
 - `motd` is the same as for `POST /motd`.
 - `icon` is `"default"` or `"none"`, or a PNG sent as the multipart file field `icon` with the other fields as text, max 20 MB. Also accepts [chunked uploads](#chunked-uploads-dgup) at `/servers/:id/edit/upload/*`, with the other fields in the `complete` body.
+- `autoRestart`, `autoStart` and `statusPagePublic` take `true` or `false` (boolean or string). Anything else is `400`.
+- `advertisedIp` is the address shown on the status page. Empty or `null` clears it.
 
-They're saved in order: the settings, the MOTD, then the icon. If one fails, those before it stay saved and those after it aren't. With `backup: true`, the backup is kept, and restoring it undoes them.
+They're saved in order: the settings, the switches and the address, the MOTD, then the icon. If one fails, those before it stay saved and those after it aren't. With `backup: true`, the backup is kept, and restoring it undoes them.
 
 ### Icon
 

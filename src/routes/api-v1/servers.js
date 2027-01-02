@@ -2383,6 +2383,10 @@ async function readIconChange(req) {
     return icon;
 }
 
+// What /edit can save besides the settings, as the routes of their own do
+const EDIT_SWITCHES = ['autoRestart', 'autoStart', 'statusPagePublic'];
+const EDIT_EXTRAS = [...EDIT_SWITCHES, 'advertisedIp'];
+
 // Shared by the plain route and the chunked upload's complete step, as the icon
 // route's handler is.
 const editServerHandler = async (req, res) => {
@@ -2399,12 +2403,25 @@ const editServerHandler = async (req, res) => {
 
     const { name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, group, motd } = req.body;
 
-    // Everything above has been checked by the time this runs. The MOTD and the
-    // icon are saved with the rest, so one backup and one restart cover them all.
+    const sent = (key) => req.body[key] !== undefined;
+    const badSwitch = EDIT_SWITCHES.find((key) => sent(key) && ![true, false, 'true', 'false'].includes(req.body[key]));
+    if (badSwitch) return res.status(400).json({ error: `${badSwitch} must be true or false.` });
+    const extras = {};
+    for (const key of EDIT_SWITCHES) if (sent(key)) extras[key] = String(req.body[key]) === 'true';
+    if (sent('advertisedIp')) extras.advertisedIp = String(req.body.advertisedIp || '').trim() || null;
+
+    // Everything above has been checked by the time this runs. The rest is saved
+    // with the settings, so one backup and one restart cover them all.
     const saveEdit = async (applyEdit, warnings) => {
         const apply = async () => {
             const result = await applyEdit();
             try {
+                if (Object.keys(extras).length > 0) {
+                    await serversDb.set(`server_${id}`, { ...(await findServer(id)), ...extras });
+                    Object.assign(server, extras);
+                    const proc = req.app.get('serverManager')?.getProcess(id);
+                    if (proc) Object.assign(proc.config, extras);
+                }
                 if (motd !== undefined) {
                     updateServerProperties(path.join(SERVERS_DIR, id), { motd: escapeMotd(motd ?? DEFAULT_MOTD) });
                     log('info', `Server "${server.name}" MOTD updated.`);
@@ -2442,9 +2459,8 @@ const editServerHandler = async (req, res) => {
         }
     };
 
-    // The MOTD and the icon can be sent without the settings
-    const sent = (key) => req.body[key] !== undefined;
-    if ((sent('motd') || icon) && !['name', 'port', 'memory', 'javaArgs', 'gamemode', 'difficulty', 'levelType', 'seed',
+    // All of them can be sent without the settings
+    if ((icon || ['motd', ...EDIT_EXTRAS].some(sent)) && !['name', 'port', 'memory', 'javaArgs', 'gamemode', 'difficulty', 'levelType', 'seed',
         'version', 'customJarUrl', 'group'].some(sent)) {
         return saveEdit(async () => ({ versionChanged: false, jarChanged: false }), []);
     }
@@ -2586,7 +2602,7 @@ const editServerHandler = async (req, res) => {
             server.lastStarted = current.lastStarted;
             server.lastStopped = current.lastStopped;
             // These have routes of their own, which can be used during a backup
-            for (const key of ['autoRestart', 'autoStart', 'statusPagePublic', 'advertisedIp', 'backupSchedule']) {
+            for (const key of [...EDIT_EXTRAS, 'backupSchedule']) {
                 server[key] = current[key];
             }
         }
@@ -2640,7 +2656,7 @@ const editServerHandler = async (req, res) => {
     return saveEdit(applyEdit, warnings);
 };
 
-// POST /servers/:id/edit — Edit server settings (name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, motd, icon)
+// POST /servers/:id/edit — Edit server settings (name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, motd, icon, autoRestart, autoStart, statusPagePublic, advertisedIp)
 router.post('/servers/:id/edit', multerShim(iconUpload.single('icon')), editServerHandler);
 
 // POST /servers/:id/edit/upload/{init,chunk,complete,cancel} — the same, with a large icon sent in chunks

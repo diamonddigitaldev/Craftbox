@@ -24,7 +24,6 @@
         saved: 'Properties saved.',
         // The limits are only hints here, as a server may accept more
         validate: false,
-        backup: true,
         save: function () {
             return saveProperties(async function (body) {
                 return saveCard.result(await apiFetch(url, { method: 'POST', body: body }), 'Failed to save properties.');

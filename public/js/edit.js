@@ -59,11 +59,10 @@ function _busyButton(form, label) {
     saveCard.afterSave = function (results, returnFocus) {
         if (results.some(function (r) { return r.needsRestart; })) offerRestart(returnFocus);
     };
-    // The MOTD and the icon go in the same request, so that they're all saved
-    // while the server is stopped
-    saveCard.saveBehindBackup = async function (parts, alone) {
+    // Everything goes in one request, so that the backup comes before all of it
+    saveCard.saveBehindBackup = async function (parts) {
         var body = Object.assign.apply(null, [{ backup: true }].concat(parts.map(function (part) { return part.values(); })));
-        var what = alone ? parts[0].what : 'settings';
+        var what = parts.length === 1 && parts[0].what || 'settings';
         var result = await saveCard.saveWithBackup(serverId, function () {
             var icon = body.icon;
             if (!(icon instanceof File)) return apiFetch(url, { method: 'POST', body: body });
@@ -77,8 +76,6 @@ function _busyButton(form, label) {
     var settings = {
         fields: fields,
         saved: 'Settings saved.',
-        what: 'settings',
-        backup: true,
         trims: true,
         // All of them, as the server clears a seed or Java arguments left out
         values: function () {
@@ -137,6 +134,7 @@ function _busyButton(form, label) {
     var part = {
         fields: [input],
         trims: true,
+        values: function () { return { advertisedIp: input.value.trim() }; },
         save: async function () {
             var value = input.value.trim();
             part.saved = value ? 'Advertised IP saved.' : 'Advertised IP cleared.';
@@ -157,6 +155,7 @@ function _busyButton(form, label) {
         var label = el.dataset.label;
         var part = {
             fields: [el],
+            values: function () { return { [el.id]: el.checked }; },
             save: async function () {
                 part.saved = label.charAt(0).toUpperCase() + label.slice(1) + ' ' + (el.checked ? 'enabled.' : 'disabled.');
                 return saveCard.result(await apiFetch('/api/v1/servers/' + el.dataset.serverId + '/' + el.dataset.endpoint, {
@@ -558,7 +557,6 @@ function describeContentUpdate(update, label, version) {
         fields: [change],
         controls: [resetBtn],
         what: 'icon',
-        backup: true,
         values: function () {
             return { icon: picked[change.value] ? picked[change.value].file : change.value };
         },

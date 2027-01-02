@@ -8,16 +8,14 @@
 //       validate:  check the fields' own limits before saving (default true)
 //       active:    (field) => false while that field is hidden and doesn't count
 //       controls:  other elements that change its fields, for the focus
-//       backup:    true if a backup can be made first
 //       trims:     true if the server drops spaces around its text
 //       save:      async () => the result, see saveCard.result()
 //   });
 //
 // saveCard.allSaved is the toast when more than one part was saved, and
 // saveCard.afterSave(results) runs once everything asked for is saved.
-// saveCard.saveBehindBackup(parts) saves every changed part with `backup` in
-// one go, so the server only stops once. `alone`: nothing else is being saved.
-// See saveCard.saveWithBackup().
+// Where a backup is offered, saveCard.saveBehindBackup(parts) saves every changed
+// part in one go, so the server only stops once. See saveCard.saveWithBackup().
 var saveCard = (function () {
     var card = document.getElementById('save-card');
     if (!card) return null;
@@ -25,7 +23,6 @@ var saveCard = (function () {
     var saveBtn = document.getElementById('save-card-save');
     var cancelBtn = document.getElementById('save-card-cancel');
     var backupCheck = document.getElementById('saveBackup');
-    var backupRow = backupCheck && backupCheck.closest('.save-card-backup');
     var status = document.getElementById('save-card-status');
     var textEl = card.querySelector('.save-card-text .icon-label');
     var UNSAVED = textEl.textContent;
@@ -95,9 +92,6 @@ var saveCard = (function () {
 
     function check() {
         var changed = parts.filter(partChanged);
-        if (backupRow && changed.length > 0) {
-            card.classList.toggle('no-backup', !changed.some(function (part) { return part.backup; }));
-        }
         var missing = changed.flatMap(function (part) { return activeFields(part).filter(isMissing); });
         incomplete = missing.length > 0;
         saveBtn.disabled = saving || incomplete;
@@ -303,20 +297,14 @@ var saveCard = (function () {
         }
 
         setSaving(true);
-        // Each step is one or more parts. The backup comes before every change, and
-        // what it's for is all saved in that one step.
-        var behind = backupCheck && backupCheck.checked ? changed.filter(function (part) { return part.backup; }) : [];
-        var wantBackup = behind.length > 0;
-        var steps = changed.filter(function (part) { return !behind.includes(part); })
-            .map(function (part) { return [part]; });
-        if (wantBackup) steps.unshift(behind);
+        // Each step is one part, or all of them behind a backup
+        var withBackup = !!(backupCheck && backupCheck.checked);
+        var steps = withBackup ? [changed] : changed.map(function (part) { return [part]; });
         restarted = null;
         var results = [];
         var stopped = false;
-        if (wantBackup) cover();
+        if (withBackup) cover();
         for (var step of steps) {
-            var withBackup = step === behind;
-            if (!withBackup && !restarted) showPhase('saving');
             // Emptied while an earlier part was saved, so it stays on the card
             if (step.some(findInvalid)) {
                 stopped = true;
@@ -326,9 +314,7 @@ var saveCard = (function () {
             var sent = step.map(function (part) {
                 return new Map(activeFields(part).map(function (field) { return [field, valueOf(field)]; }));
             });
-            var answer = withBackup ? api.saveBehindBackup(step, changed.length === 1) : step[0].save();
-            // A backup has limits of its own
-            if (covered && !withBackup) answer = limit(answer, { ok: false, message: LOST });
+            var answer = withBackup ? api.saveBehindBackup(step) : step[0].save();
             var result = await answer.catch(function (err) {
                 // The card would stay locked on "Saving…"
                 console.error(err);
@@ -338,12 +324,7 @@ var saveCard = (function () {
             results.push(result);
             if (result.ok) {
                 step.forEach(function (part, i) { markSaved(part, sent[i]); });
-                // One backup is enough, as it was made before any of the changes
-                if (withBackup) wantBackup = false;
-            } else if (withBackup) {
-                // Nothing else is saved without the backup that was asked for
-                stopped = true;
-                break;
+                if (backupCheck) backupCheck.checked = false;
             }
         }
         if (restarted) {
@@ -358,7 +339,6 @@ var saveCard = (function () {
             });
         }
         uncover();
-        if (backupCheck) backupCheck.checked = wantBackup;
         check();
         setSaving(false);
 
