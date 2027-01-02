@@ -153,8 +153,9 @@ var saveCard = (function () {
 
     // Another dialog, or the overlay, may have come up meanwhile
     function finishWhenClear() {
-        if (visible || saving || leaving) return;
-        if (document.querySelector('.modal.show') || isOverlayVisible()) setTimeout(finishWhenClear, 500);
+        if (visible || saving || leaving || owed.length === 0) return;
+        // On the page for as long as any dialog is opening, open or closing
+        if (document.body.classList.contains('modal-open') || isOverlayVisible()) setTimeout(finishWhenClear, 500);
         else finish();
     }
 
@@ -203,7 +204,7 @@ var saveCard = (function () {
     // Once a field is left, as clearing one to type it again can match what's saved
     function left() {
         check();
-        if (!visible && !saving && !leaving) finish();
+        finishWhenClear();
     }
     document.addEventListener('change', left);
     // No change event comes from a field left as it was when it was entered
@@ -386,6 +387,8 @@ var saveCard = (function () {
         }
         uncover();
         var allSaved = !stopped && results.every(function (r) { return r.ok; });
+        // A restart has just covered what was saved before it
+        if (restarted) owed = [];
         owed = owed.concat(results.filter(function (r) { return r.ok; }));
         setSaving(false);
         if (allSaved && !parts.some(partChanged)) {

@@ -725,16 +725,48 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             assert((await getServer()).seed === 'second', 'the change made meanwhile was lost');
             // The restart waits until the card has gone
             assert(await page.eval('offers.join()') === 'false', `restarts offered: ${await page.eval('offers.join()')}`);
-            // And for another dialog
+            // And for another dialog, whatever is changed in it
             await page.type('#seed', 'third');
             await cardComes();
-            await page.eval(`document.body.insertAdjacentHTML('beforeend', '<div class="modal show" id="in-the-way"></div>')`);
+            await page.eval(`document.body.classList.add('modal-open')`);
             await page.click('#save-card-save');
             await cardGoes();
+            await page.eval(`document.body.dispatchEvent(new Event('change', { bubbles: true }))`);
             await sleep(700);
             assert(await page.eval('offers.length') === 1, 'the restart was offered over another dialog');
-            await page.eval(`document.getElementById('in-the-way').remove()`);
+            await page.eval(`document.body.classList.remove('modal-open')`);
             await page.waitFor('offers.length === 2', { what: 'the restart offer' });
+
+            // Not once a later save has restarted the server
+            await page.type('#seed', 'fourth');
+            await cardComes();
+            await page.eval(`{
+                document.body.classList.add('modal-open');
+                const behind = saveCard.saveBehindBackup;
+                saveCard.saveBehindBackup = async () => {
+                    saveCard.saveBehindBackup = behind;
+                    window.apiFetch = ((real) => async (path, options) => {
+                        if (options?.method !== 'POST') return path.includes('/events') ? { ok: true, data: { events: [] } } : { ok: true, data: { server: { state: 'running' } } };
+                        setTimeout(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
+                            detail: { serverId: '${id}', operation: 'settings-save', status: 'complete', payload: { restarted: true } } })), 20);
+                        window.apiFetch = real;
+                        return { ok: true, status: 202, data: {} };
+                    })(window.apiFetch);
+                    return saveCard.saveWithBackup('${id}', () => apiFetch('/edit', { method: 'POST' }), 'settings', 'Failed.');
+                };
+            }`);
+            await page.click('#save-card-save');
+            await cardGoes();
+            await page.type('#seed', 'fifth');
+            await cardComes();
+            await page.click('#saveBackup');
+            await page.click('#save-card-save');
+            await cardGoes();
+            await page.eval(`document.body.classList.remove('modal-open')`);
+            await sleep(1200);
+            assert(await page.eval('offers.length') === 2, 'a restart was offered just after one');
+            await page.goto(`/servers/${id}/edit`);
+            await openAdvanced();
             await takeToasts();
 
             await watchSaves('edit');
