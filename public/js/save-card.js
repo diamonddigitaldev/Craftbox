@@ -354,13 +354,12 @@ var saveCard = (function () {
         var steps = withBackup ? [changed] : changed.map(function (part) { return [part]; });
         restarted = null;
         var results = [];
-        var skipped = null; // the first field whose part was left out
+        var skipped = false;
         if (withBackup) cover();
         for (var step of steps) {
             // Changed while an earlier part was saved, so it stays on the card
-            var wrong = step.map(findInvalid).find(Boolean);
-            if (wrong) {
-                skipped = skipped || wrong;
+            if (step.some(findInvalid)) {
+                skipped = true;
                 continue;
             }
             // Taken now, as more can be typed while it saves
@@ -408,8 +407,9 @@ var saveCard = (function () {
         // What failed may have been put back while it saved
         if (!allSaved && visible) {
             // Save is off for an empty field, as it always is
-            if (skipped && !incomplete && !isElsewhere(skipped)) {
-                reportInvalid(skipped);
+            var wrong = skipped && !incomplete && changed.map(findInvalid).find(Boolean);
+            if (wrong && !isElsewhere(wrong)) {
+                reportInvalid(wrong);
                 return;
             }
             if (document.activeElement === document.body) saveBtn.focus();
@@ -533,23 +533,31 @@ var saveCard = (function () {
     var LOST = 'Lost the connection to the panel. Reload the page to check.';
     // A short drop is no reason to give up on a long backup
     var LOST_AFTER = 3 * 60 * 1000;
+    var ACCEPTED = { ok: true, status: 202, data: {} };
     var NO_ANSWER = { ok: false, status: 408, data: { message: LOST } };
     // The time without an answer, added up each time it's looked at. A phone that
     // sleeps stops the page too, so a long gap counts as one slow look, and the
     // panel is asked again before it's given up.
     function timeSilence() {
-        var total = 0;
-        var at = Date.now();
+        var total, at, spared;
+        function end() {
+            total = 0;
+            at = Date.now();
+            spared = false;
+        }
+        end();
         return {
-            end: function () {
-                total = 0;
-                at = Date.now();
-            },
+            end: end,
             isTooLong: function () {
-                var now = Date.now();
-                total += Math.min(now - at, 20000);
-                at = now;
-                return total >= LOST_AFTER;
+                var gap = Date.now() - at;
+                at += gap;
+                // Less than 0 if the clock was put back
+                total += Math.max(0, Math.min(gap, 20000));
+                if (total < LOST_AFTER) return false;
+                // Once only, as every gap is long in a tab that's in the background
+                if (gap <= 20000 || spared) return true;
+                spared = true;
+                return false;
             }
         };
     }
@@ -584,11 +592,13 @@ var saveCard = (function () {
             return NO_ANSWER;
         }
         var finished = done.then(function () { return wait(5000); })
-            .then(function () { return { ok: true, status: 202, data: {} }; });
+            .then(function () { return ACCEPTED; });
         var res = await Promise.race([request, finished, lost()]);
         answered = true;
-        // Cut off once everything was sent, so it may have been saved
-        if (res.status === 0 && (!upload || upload.done)) return NO_ANSWER;
+        // Cut off once everything was sent, by a phone that slept or a proxy that
+        // gave up. It may still be saving, so how it ends is looked up.
+        var says = res.data && (res.data.error || res.data.message);
+        if ((res.status === 0 || (res.status >= 500 && !says)) && (!upload || upload.done)) return ACCEPTED;
         return res;
     }
 

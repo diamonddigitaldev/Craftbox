@@ -288,9 +288,13 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             { how: 'a stopped server with a lot of files', stopped: true, post: 'late', state: 'stopped', done: { status: 'complete', payload: {} }, says: 'Backup created and properties saved.', last: 'Creating backup…' },
             { how: 'no answer after the save', get: 'never', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
             { how: 'a missed message, and a server that never finishes starting', state: 'starting', event: 'Pre-properties backup created', says: 'Backup created and properties saved. The server isn\'t running yet.' },
-            { how: 'a phone that slept while the server was saved', state: 'running', sleeps: true, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
-            { how: 'a phone that slept before the answer', post: 'late', state: 'running', sleeps: true, done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.' },
-            { how: 'an answer that was cut off', post: 'cut', state: 'running', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
+            { how: 'a phone that slept while the server was saved', state: 'running', gap: 600_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a phone that slept before the answer', post: 'late', state: 'running', gap: 600_000, done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a phone whose save was cut off as it slept', post: 'cut', state: 'running', gap: 600_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a phone that slept after a long silence', state: 'running', gap: 600_000, after: 165_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a clock that was put back', get: 'never', gap: -3_600_000, says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
+            { how: 'a proxy that gave up', post: 'proxy', state: 'running', event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a save that never got there', post: 'cut', state: 'running', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
             { how: 'events that only come the second time', state: 'running', eventsCut: true, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a missed failure', state: 'running', event: 'Save failed: disk full', says: 'Save failed: disk full', shown: true },
             { how: 'a server that crashes as it starts', state: 'crashed', done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. The server didn\'t start.' },
@@ -316,7 +320,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 window.said = [];
                 const show = window.showToast;
                 window.showToast = (message, type) => { said.push(message); show(message, type); };
-                let sent = false, asked = 0;
+                let sent = false, asked = 0, silentFrom;
                 window.apiFetch = async (path, options) => {
                     if (options?.method === 'POST') {
                         sent = true;
@@ -324,15 +328,17 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                         if (e.post === 'late') await new Promise((go) => later(go, 500));
                         if (e.done) later(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
                             detail: { serverId: '${id}', operation: 'settings-save', ...e.done } })), 20);
+                        if (e.post === 'proxy') return { ok: false, status: 504, data: null };
                         if (e.post === 'cut') return { ok: false, status: 0, data: { error: 'network_error' } };
                         return e.post === 'never' ? never : { ok: true, status: 202, data: {} };
                     }
-                    if (sent && e.get) return never;
-                    // Ten minutes, and the first request after them fails
-                    if (sent && e.sleeps && !slept) {
-                        slept = 600_000;
+                    // The clock jumps, and the request that's being made fails
+                    if (sent && e.gap && !slept) {
+                        silentFrom ??= Date.now();
+                        if (Date.now() - silentFrom >= (e.after || 0)) slept = e.gap;
                         return { ok: false, status: 0, data: { error: 'network_error' } };
                     }
+                    if (sent && e.get) return never;
                     if (sent && e.eventsCut && path.includes('/events')) {
                         e.eventsCut = false;
                         return { ok: false, status: 0, data: { error: 'network_error' } };
@@ -553,7 +559,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 await wait(60_000);
                 options.onProgress(5, 20);
                 return new Promise(() => {});` },
-            { how: 'an upload whose answer is lost', says: 'Lost the connection to the panel. Reload the page to check.', titles: ['Uploading icon…', 'Creating backup…'], shown: true, upload: `
+            { how: 'an upload whose answer is lost', says: 'Lost the connection to the panel. Reload the page to check.', titles: ['Uploading icon…', 'Creating backup…', 'Saving changes…'], shown: true, upload: `
                 options.onProgress(20, 20);
                 return { ok: false, status: 0, data: { error: 'Upload failed.' } };` }
         ]) {
@@ -924,6 +930,34 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await assertSavedTo('motd');
         assert(await property('motd') === 'Part two', 'the second try didn\'t save the MOTD');
         await assertToasts('MOTD saved.');
+    });
+
+    await run.step('leaves a skipped field alone once it\'s right again', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        await watchSaves();
+        await openAdvanced();
+        // Three parts, each held until it's let go
+        await page.eval(`{ const real = window.apiFetch; window.apiFetch = async (path, options) => {
+            const res = await real(path, options);
+            if (options?.method === 'POST') await new Promise((go) => { window.letGo = go; });
+            return res; }; }`);
+        await page.type('#seed', 'part three');
+        await page.type('#advertisedIp', 'skipped.example.com');
+        await page.type('#motd-input', 'Part three');
+        await cardComes();
+        await page.click('#save-card-save');
+        await page.waitFor('window.letGo', { what: 'the settings to be sent' });
+        await page.eval(`document.getElementById('advertisedIp').setCustomValidity('No, says the test.'); { const go = letGo; letGo = null; go(); }`);
+        await page.waitFor('window.letGo', { what: 'the MOTD to be sent' });
+        await page.eval(`document.getElementById('advertisedIp').setCustomValidity(''); document.activeElement.blur(); { const go = letGo; letGo = null; go(); }`);
+        await page.waitFor(`document.getElementById('save-card-cancel').disabled === false`, { what: 'the save to end' });
+        await assertSavedTo('edit', 'motd');
+        assert(await page.eval('document.activeElement.id') === 'save-card-save', `the focus is on "${await page.eval('document.activeElement.id')}"`);
+        assert(await isShown() && await value('#advertisedIp') === 'skipped.example.com', 'the skipped part was lost');
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        await takeToasts();
+        await assertClean('Settings after a part was skipped');
     });
 
     await run.step('offers the restart once every part of Settings is saved', async () => {
