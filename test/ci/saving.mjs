@@ -288,6 +288,10 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             { how: 'a stopped server with a lot of files', stopped: true, post: 'late', state: 'stopped', done: { status: 'complete', payload: {} }, says: 'Backup created and properties saved.', last: 'Creating backup…' },
             { how: 'no answer after the save', get: 'never', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
             { how: 'a missed message, and a server that never finishes starting', state: 'starting', event: 'Pre-properties backup created', says: 'Backup created and properties saved. The server isn\'t running yet.' },
+            { how: 'a phone that slept while the server was saved', state: 'running', sleeps: true, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a phone that slept before the answer', post: 'late', state: 'running', sleeps: true, done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'an answer that was cut off', post: 'cut', state: 'running', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
+            { how: 'events that only come the second time', state: 'running', eventsCut: true, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a missed failure', state: 'running', event: 'Save failed: disk full', says: 'Save failed: disk full', shown: true },
             { how: 'a server that crashes as it starts', state: 'crashed', done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. The server didn\'t start.' },
             { how: 'a server that starts', state: 'running', done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.' },
@@ -305,7 +309,8 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 const later = window.setTimeout;
                 window.setTimeout = (go, ms, ...rest) => later(go, ms / 50, ...rest);
                 const now = Date.now, began = now();
-                Date.now = () => began + (now() - began) * 50;
+                let slept = 0;
+                Date.now = () => began + (now() - began) * 50 + slept;
                 window.isServerStopped = () => !!e.stopped;
                 // The fast clock takes messages away fast too
                 window.said = [];
@@ -319,9 +324,19 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                         if (e.post === 'late') await new Promise((go) => later(go, 500));
                         if (e.done) later(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
                             detail: { serverId: '${id}', operation: 'settings-save', ...e.done } })), 20);
+                        if (e.post === 'cut') return { ok: false, status: 0, data: { error: 'network_error' } };
                         return e.post === 'never' ? never : { ok: true, status: 202, data: {} };
                     }
                     if (sent && e.get) return never;
+                    // Ten minutes, and the first request after them fails
+                    if (sent && e.sleeps && !slept) {
+                        slept = 600_000;
+                        return { ok: false, status: 0, data: { error: 'network_error' } };
+                    }
+                    if (sent && e.eventsCut && path.includes('/events')) {
+                        e.eventsCut = false;
+                        return { ok: false, status: 0, data: { error: 'network_error' } };
+                    }
                     if (path.includes('/events')) return { ok: true, status: 200, data: { events: sent && e.event ? [{ id: 'new', message: e.event }] : [] } };
                     return { ok: true, status: 200, data: { server: { state: e.slow && asked++ < 2 ? 'starting' : e.state } } };
                 };
@@ -522,6 +537,14 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 await wait(60_000);
                 later(() => end('complete'), 20);
                 return { ok: true, status: 202, data: {} };` },
+            { how: 'a phone that slept during an upload', says: 'Backup created and icon saved.', titles: ['Uploading icon…', 'Creating backup…'], upload: `
+                options.onProgress(5, 20);
+                await wait(20_000);
+                slept = 600_000;
+                await wait(40_000);
+                options.onProgress(20, 20);
+                later(() => end('complete'), 20);
+                return { ok: true, status: 202, data: {} };` },
             { how: 'an upload that stops', says: 'Failed to save icon.', titles: ['Uploading icon…'], shown: true, calledOff: true, upload: `
                 options.onProgress(5, 20);
                 return new Promise(() => {});` },
@@ -544,7 +567,8 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 const later = window.setTimeout;
                 window.setTimeout = (go, ms, ...rest) => later(go, ms / 200, ...rest);
                 const now = Date.now, began = now();
-                Date.now = () => began + (now() - began) * 200;
+                let slept = 0;
+                Date.now = () => began + (now() - began) * 200 + slept;
                 const wait = (ms) => new Promise((go) => setTimeout(go, ms));
                 window.isServerStopped = () => true;
                 window.said = [];
@@ -1235,6 +1259,26 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await page.click('#save-card-cancel');
         await cardGoes();
         await takeToasts();
+
+        // Given a wrong value then, it's pointed out. Not if the person has moved on.
+        for (const movedOn of [false, true]) {
+            await page.eval('window.letGo = null; savedTo.length = 0');
+            await page.type('#countdownMinutes', movedOn ? '7' : '6');
+            await page.type('#retentionCount', '8');
+            await cardComes();
+            await page.click('#save-card-save');
+            await page.waitFor('window.letGo', { what: 'the schedule to be sent' });
+            await page.type('#retentionCount', '999');
+            await page.eval(`document.${movedOn ? "getElementById('retentionDays').focus()" : 'activeElement.blur()'}; letGo()`);
+            await page.waitFor(`document.getElementById('save-card-cancel').disabled === false`, { what: 'the save to end' });
+            await assertSavedTo('backup-schedule');
+            const at = await page.eval('document.activeElement.id');
+            if (at !== (movedOn ? 'retentionDays' : 'retentionCount')) faults.push(`after a part was skipped, the focus was on "${at}"`);
+            if (!await isShown() || await isOff()) faults.push('the card went, or Save was off, after a part was skipped');
+            await page.click('#save-card-cancel');
+            await cardGoes();
+            await takeToasts();
+        }
         await page.eval('window.apiFetch = realFetch');
         await watchSaves();
 

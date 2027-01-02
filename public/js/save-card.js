@@ -228,11 +228,16 @@ var saveCard = (function () {
     card.addEventListener('pointerdown', function (e) { byTouch = e.pointerType === 'touch'; });
     card.addEventListener('keydown', function () { byTouch = false; });
 
+    // Whether the person has moved on to something other than `field`
+    function isElsewhere(field) {
+        var at = document.activeElement;
+        return !!at && at !== document.body && at !== field && !card.contains(at);
+    }
+
     // Back to the field the person was in. Not if they've moved on to another
     // one, and not after a tap, which would bring up the on-screen keyboard.
     function returnFocus() {
-        var at = document.activeElement;
-        if (byTouch || !lastField || (at && at !== document.body && !card.contains(at))) return;
+        if (byTouch || !lastField || isElsewhere(null)) return;
         lastField.focus({ preventScroll: true });
     }
 
@@ -349,12 +354,13 @@ var saveCard = (function () {
         var steps = withBackup ? [changed] : changed.map(function (part) { return [part]; });
         restarted = null;
         var results = [];
-        var stopped = false;
+        var skipped = null; // the first field whose part was left out
         if (withBackup) cover();
         for (var step of steps) {
-            // Emptied while an earlier part was saved, so it stays on the card
-            if (step.some(findInvalid)) {
-                stopped = true;
+            // Changed while an earlier part was saved, so it stays on the card
+            var wrong = step.map(findInvalid).find(Boolean);
+            if (wrong) {
+                skipped = skipped || wrong;
                 continue;
             }
             // Taken now, as more can be typed while it saves
@@ -386,7 +392,7 @@ var saveCard = (function () {
             });
         }
         uncover();
-        var allSaved = !stopped && results.every(function (r) { return r.ok; });
+        var allSaved = !skipped && results.every(function (r) { return r.ok; });
         // A restart has just covered what was saved before it
         if (restarted) owed = [];
         owed = owed.concat(results.filter(function (r) { return r.ok; }));
@@ -401,6 +407,11 @@ var saveCard = (function () {
         showResults(results);
         // What failed may have been put back while it saved
         if (!allSaved && visible) {
+            // Save is off for an empty field, as it always is
+            if (skipped && !incomplete && !isElsewhere(skipped)) {
+                reportInvalid(skipped);
+                return;
+            }
             if (document.activeElement === document.body) saveBtn.focus();
             return;
         }
@@ -484,11 +495,11 @@ var saveCard = (function () {
     // saved after the page has said it wasn't.
     function followUpload() {
         var stop = new AbortController();
-        var upload = { done: false, moved: Date.now(), stop: function () { stop.abort(); } };
+        var upload = { done: false, silence: timeSilence(), stop: function () { stop.abort(); } };
         upload.options = {
             signal: stop.signal,
             onProgress: function (loaded, total) {
-                upload.moved = Date.now();
+                upload.silence.end();
                 upload.done = loaded >= total;
                 if (!upload.done) showPhase('uploading');
                 else if (phase === 'uploading') showFirstPhase();
@@ -523,6 +534,25 @@ var saveCard = (function () {
     // A short drop is no reason to give up on a long backup
     var LOST_AFTER = 3 * 60 * 1000;
     var NO_ANSWER = { ok: false, status: 408, data: { message: LOST } };
+    // The time without an answer, added up each time it's looked at. A phone that
+    // sleeps stops the page too, so a long gap counts as one slow look, and the
+    // panel is asked again before it's given up.
+    function timeSilence() {
+        var total = 0;
+        var at = Date.now();
+        return {
+            end: function () {
+                total = 0;
+                at = Date.now();
+            },
+            isTooLong: function () {
+                var now = Date.now();
+                total += Math.min(now - at, 20000);
+                at = now;
+                return total >= LOST_AFTER;
+            }
+        };
+    }
     function limit(promise, otherwise, ms) {
         return Promise.race([promise, wait(ms || 60000).then(function () { return otherwise; })]);
     }
@@ -534,21 +564,21 @@ var saveCard = (function () {
     async function answerToBackup(serverId, done, request, upload) {
         var answered = false;
         async function lost() {
-            var heard = Date.now();
-            for (var tries = 0; tries < 120 && Date.now() - heard < LOST_AFTER && !answered; tries++) {
+            var silence = timeSilence();
+            for (var tries = 0; tries < 120 && !silence.isTooLong() && !answered; tries++) {
                 await wait(5000);
                 // It can also start again, after it was done
                 if (upload && !upload.done && !answered) {
-                    if (Date.now() - upload.moved >= LOST_AFTER) {
+                    if (upload.silence.isTooLong()) {
                         upload.stop();
                         return { ok: false, status: 0 };
                     }
                     tries = 0;
-                    heard = Date.now();
+                    silence.end();
                     continue;
                 }
                 // "stopped" says nothing yet, so the overlay doesn't follow this
-                if (!answered && (await ask('/api/v1/servers/' + serverId)).ok) heard = Date.now();
+                if (!answered && (await ask('/api/v1/servers/' + serverId)).ok) silence.end();
             }
             if (upload && !answered) upload.stop();
             return NO_ANSWER;
@@ -557,8 +587,8 @@ var saveCard = (function () {
             .then(function () { return { ok: true, status: 202, data: {} }; });
         var res = await Promise.race([request, finished, lost()]);
         answered = true;
-        // All of the file was sent, so it may have been saved
-        if (upload && upload.done && res.status === 0) return NO_ANSWER;
+        // Cut off once everything was sent, so it may have been saved
+        if (res.status === 0 && (!upload || upload.done)) return NO_ANSWER;
         return res;
     }
 
@@ -600,19 +630,24 @@ var saveCard = (function () {
     var ended = true;
     async function missedEnd(serverId, lastId) {
         var settled = 0;
-        var heard = Date.now();
-        while (!ended && settled < 2 && Date.now() - heard < LOST_AFTER) {
+        var silence = timeSilence();
+        while (!ended && settled < 2 && !silence.isTooLong()) {
             await wait(5000);
             if (ended) break;
             var state = await serverState(serverId);
             // It's only started again once the change has been made, or has failed
             settled = ['starting', 'running', 'stopped', 'crashed'].includes(state) ? settled + 1 : 0;
-            if (state) heard = Date.now();
+            if (state) silence.end();
         }
         if (ended) return new Promise(function () {});
         var lost = { status: 'lost', error: LOST };
         if (settled < 2) return lost;
-        var last = (await saveEvents(serverId) || [])[0];
+        var events = await saveEvents(serverId);
+        if (!events) {
+            await wait(5000);
+            events = await saveEvents(serverId) || [];
+        }
+        var last = events[0];
         // An older one is from another save, so this one never got that far
         if (!last || last.id === lastId) return lost;
         return last.message.startsWith('Save failed: ')
