@@ -172,6 +172,7 @@
             }
             resetBackupButton();
         } else {
+            if (msg.status === 'complete') refreshSettings();
             if (!mine) return;
             if (msg.status === 'complete') {
                 var rWarning = msg.payload && msg.payload.warning;
@@ -390,85 +391,68 @@
     var scheduleToggle = document.getElementById('scheduleEnabled');
     var scheduleSettings = document.getElementById('schedule-settings');
 
-    if (scheduleToggle) {
-        scheduleToggle.addEventListener('change', async function () {
-            var enabled = scheduleToggle.checked;
-            if (scheduleSettings) scheduleSettings.classList.toggle('d-none', !enabled);
+    // Shows its fields at once, and the save card saves it
+    function showSchedule() {
+        scheduleSettings.classList.toggle('d-none', !scheduleToggle.checked);
+    }
+    scheduleToggle.addEventListener('change', showSchedule);
+    // A browser can keep the switch as it was before a reload, and may only put
+    // it back once the page has loaded
+    showSchedule();
+    window.addEventListener('pageshow', showSchedule);
 
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-schedule', {
-                method: 'POST',
-                body: { enabled: enabled }
-            });
-            if (res.ok) {
-                updateNextBackup(res.data && res.data.nextBackupAt);
-                showToast('Scheduled backups ' + (enabled ? 'enabled.' : 'disabled.'), 'success');
-            } else {
-                scheduleToggle.checked = !enabled;
-                showToast((res.data && (res.data.message || res.data.error)) || 'Failed to update schedule.', 'danger');
-            }
-        });
+    // ── Saving the schedule and the retention policy ──
+    function number(id) {
+        return parseInt(document.getElementById(id).value, 10);
     }
 
-    // ── Save Schedule ──
-    var saveScheduleBtn = document.getElementById('save-schedule-btn');
-    if (saveScheduleBtn) {
-        saveScheduleBtn.addEventListener('click', async function () {
-            var intervalHours = parseInt(document.getElementById('intervalHours').value, 10);
-            var countdownMinutes = parseInt(document.getElementById('countdownMinutes').value, 10);
-
-            saveScheduleBtn.disabled = true;
-            saveScheduleBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
-
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-schedule', {
-                method: 'POST',
-                body: {
-                    enabled: scheduleToggle ? scheduleToggle.checked : false,
-                    intervalHours: intervalHours,
-                    countdownMinutes: countdownMinutes
-                }
-            });
-
-            if (res.ok) {
-                updateNextBackup(res.data && res.data.nextBackupAt);
-                saveScheduleBtn.textContent = 'Saved!';
-                showToast('Backup schedule saved.', 'success');
-            } else {
-                saveScheduleBtn.textContent = 'Error';
-                showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save schedule.', 'danger');
-            }
-            setTimeout(function () {
-                saveScheduleBtn.textContent = 'Save Schedule';
-                saveScheduleBtn.disabled = false;
-            }, 2000);
+    // A restored backup brings back the schedule and retention it was made with
+    async function refreshSettings() {
+        var res = await apiFetch('/api/v1/servers/' + serverId);
+        var schedule = res.ok && res.data.server.backupSchedule;
+        if (!schedule) return;
+        saveCard.refresh(scheduleToggle, !!schedule.enabled);
+        showSchedule();
+        // The API takes any number of hours, so the list may not have it
+        var list = document.getElementById('intervalHours');
+        var hours = String(schedule.intervalHours || '');
+        if (hours && !Array.from(list.options).some(function (o) { return o.value === hours; })) {
+            list.add(new Option('Every ' + hours + ' hours', hours));
+        }
+        ['intervalHours', 'countdownMinutes', 'retentionCount', 'retentionDays'].forEach(function (id) {
+            if (schedule[id] !== undefined) saveCard.refresh(document.getElementById(id), schedule[id]);
         });
+        saveCard.check();
     }
 
-    // ── Save Retention ──
-    var saveRetentionBtn = document.getElementById('save-retention-btn');
-    if (saveRetentionBtn) {
-        saveRetentionBtn.addEventListener('click', async function () {
-            var retentionCount = parseInt(document.getElementById('retentionCount').value, 10);
-            var retentionDays = parseInt(document.getElementById('retentionDays').value, 10);
-
-            saveRetentionBtn.disabled = true;
-            saveRetentionBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
-
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-retention', {
-                method: 'POST',
-                body: { retentionCount: retentionCount, retentionDays: retentionDays }
-            });
-
-            if (res.ok) {
-                saveRetentionBtn.textContent = 'Saved!';
-                showToast('Backup retention saved.', 'success');
-            } else {
-                saveRetentionBtn.textContent = 'Error';
-                showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save retention.', 'danger');
+    saveCard.allSaved = 'Backup settings saved.';
+    var schedulePart = {
+        fields: document.querySelectorAll('#scheduleEnabled, #intervalHours, #countdownMinutes'),
+        // The others are hidden while scheduled backups are off
+        active: function (field) { return field === scheduleToggle || scheduleToggle.checked; },
+        save: async function () {
+            var on = scheduleToggle.checked;
+            schedulePart.saved = !saveCard.changed(scheduleToggle) ? 'Backup schedule saved.'
+                : 'Scheduled backups ' + (on ? 'enabled.' : 'disabled.');
+            var body = { enabled: on };
+            if (on) {
+                body.intervalHours = number('intervalHours');
+                body.countdownMinutes = number('countdownMinutes');
             }
-            setTimeout(function () {
-                saveRetentionBtn.textContent = 'Save Retention';
-                saveRetentionBtn.disabled = false;
-            }, 2000);
-        });
-    }
+            var res = await apiFetch('/api/v1/servers/' + serverId + '/backup-schedule', { method: 'POST', body: body });
+            if (res.ok) updateNextBackup(res.data && res.data.nextBackupAt);
+            return saveCard.result(res, 'Failed to save schedule.');
+        }
+    };
+    saveCard.add(schedulePart);
+    saveCard.add({
+        fields: document.querySelectorAll('#retentionCount, #retentionDays'),
+        saved: 'Backup retention saved.',
+        save: async function () {
+            return saveCard.result(await apiFetch('/api/v1/servers/' + serverId + '/backup-retention', {
+                method: 'POST',
+                body: { retentionCount: number('retentionCount'), retentionDays: number('retentionDays') }
+            }), 'Failed to save retention.');
+        }
+    });
 })();

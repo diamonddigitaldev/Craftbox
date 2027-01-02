@@ -1,4 +1,13 @@
-// Shows a "restart required" modal after saving settings/properties
+// The "restart required" dialog, after a save that a running server only reads
+// when it starts. offerRestart() opens it, and runs `onClose` once it's closed.
+function offerRestart(onClose) {
+    const modalEl = document.getElementById('restartModal');
+    // Live state — the server may have stopped since the page was loaded.
+    if (!modalEl || isServerStopped()) return;
+    if (onClose) modalEl.addEventListener('hidden.bs.modal', onClose, { once: true });
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+}
+
 (function () {
     const modalEl = document.getElementById('restartModal');
     if (!modalEl) return;
@@ -6,8 +15,8 @@
     const restartBtn = document.getElementById('restart-now-btn');
 
     // No backup option here: a backup taken at this point is already too late to
-    // undo the change that was just saved. The "Create backup before saving"
-    // checkbox on the save form takes the restore point up front instead.
+    // undo the change that was just saved. The "Create backup first" box
+    // on the save card takes the restore point up front instead.
     if (restartBtn) {
         restartBtn.addEventListener('click', async function () {
             restartBtn.disabled = true;
@@ -35,15 +44,4 @@
             showToast((res.data && res.data.message) || 'Server is restarting...', 'success');
         });
     }
-
-    // Auto-show the modal on ?saved page loads (from properties/edit form submits)
-    const params = new URLSearchParams(window.location.search);
-    if (!params.has('saved')) return;
-
-    window.history.replaceState({}, '', window.location.pathname);
-
-    // Live state — the server may have stopped between the save and this check.
-    if (isServerStopped()) return;
-
-    new bootstrap.Modal(modalEl).show();
 })();

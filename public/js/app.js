@@ -58,7 +58,7 @@ function _handleSessionExpired() {
     if (_sessionExpiredHandled) return;
     if (window.location.pathname === '/login') return;
     _sessionExpiredHandled = true;
-    flashToast('Your session has expired. Please sign in again.', 'warning');
+    flashToast('You\'ve been signed out. Please sign in again.', 'warning');
     window.location.href = '/login';
 }
 
@@ -164,13 +164,15 @@ function flashToast(message, type) {
 // Sharing a port is allowed; only running both at once isn't.
 document.querySelectorAll('input[data-ports-in-use]').forEach(function (input) {
     var hint = document.querySelector('[data-port-clash-for="' + input.id + '"]');
-    var ports;
-    try { ports = JSON.parse(input.dataset.portsInUse); } catch (_) { return; }
-    if (!hint || !Array.isArray(ports)) return;
+    if (!hint) return;
     var exclude = input.dataset.portExclude || null;
 
     function update() {
         var port = parseInt(input.value, 10);
+        // Read each time, as a page that saves a port keeps the list up to date
+        var ports;
+        try { ports = JSON.parse(input.dataset.portsInUse); } catch (_) { return; }
+        if (!Array.isArray(ports)) return;
         var names = ports
             .filter(function (p) { return p.id !== exclude && p.port === port; })
             .map(function (p) { return '"' + p.name + '"'; })
@@ -742,7 +744,9 @@ function centerLoneRowItems(root) {
             fields.forEach(function (f) {
                 if (f.type === 'checkbox') {
                     if (!f.checked) allFilled = false;
-                } else if (!f.value.trim()) {
+                } else if (!f.value.trim() && !f.validity.badInput) {
+                    // A number box gives '' for text that isn't a number, which
+                    // isn't empty and gets the browser's own message
                     allFilled = false;
                 }
             });

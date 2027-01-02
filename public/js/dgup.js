@@ -27,6 +27,7 @@
 var DGUP_THRESHOLD = 5 * 1024 * 1024;
 
 var DGUP_MAX_RETRIES = 5;        // per chunk (DGUP §7)
+var DGUP_MAX_WAITS = 600;        // about 10 minutes, for a complete still being worked on
 var DGUP_BACKOFF_MS = 1000;      // initial, doubles per retry
 var DGUP_BACKOFF_MAX_MS = 30000;
 var DGUP_TIMEOUT_MS = 60000;     // per chunk request
@@ -166,7 +167,7 @@ async function _dgupAttempt(dgupBase, file, csrf, onProgress, signal, fields) {
                 return { restart: true }; // session gone — start over, don't retry into the void
             }
             if (res.status === 401) {
-                return { ok: false, status: 401, data: { error: 'Your session has expired. Please sign in again.' } };
+                return { ok: false, status: 401, data: { error: 'You\'ve been signed out. Please sign in again.' } };
             }
             var retryable = res.failed
                 || res.status >= 500
@@ -196,6 +197,7 @@ async function _dgupAttempt(dgupBase, file, csrf, onProgress, signal, fields) {
     // No abort checks between retries: once the first attempt is sent the
     // outcome may already be committed server-side, so learn it rather than
     // walk away from it.
+    var waits = 0;
     for (var cAttempt = 0; cAttempt <= DGUP_MAX_RETRIES; cAttempt++) {
         if (cAttempt > 0) {
             await _dgupSleep(Math.min(DGUP_BACKOFF_MS * Math.pow(2, cAttempt - 1), DGUP_BACKOFF_MAX_MS));
@@ -207,7 +209,16 @@ async function _dgupAttempt(dgupBase, file, csrf, onProgress, signal, fields) {
             headers: { 'X-CSRF-Token': csrf },
             body: Object.assign({}, fields || {}, { uploadId: uploadId })
         });
-        if (completeRes.status === 0 || completeRes.status >= 500 || completeRes.status === 409) {
+        var answer = completeRes.data || {};
+        // An earlier attempt got there and is still being worked on, so its
+        // answer is worth waiting for
+        if (answer.code === 'completing') {
+            if (waits++ < DGUP_MAX_WAITS) cAttempt = 0;
+            continue;
+        }
+        // Nothing from the panel itself, such as a proxy's error page. Any other
+        // answer is final, and would only be replayed.
+        if (completeRes.status === 0 || answer.code === 'retry' || (completeRes.status >= 500 && !answer.error)) {
             continue; // transient — safe to retry, see above
         }
         if (completeRes.status === 404 || completeRes.status === 410) {

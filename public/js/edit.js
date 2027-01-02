@@ -16,104 +16,161 @@ function _formToBody(form) {
     return body;
 }
 
+// Shows a form's button as busy while it's sent, until the returned function
+// is called. Typing meanwhile can't turn it back on, and it stays off if a
+// required field was emptied.
+function _busyButton(form, label) {
+    var btn = form.querySelector('[data-validate-required]');
+    var html = btn.innerHTML;
+    form.setAttribute('data-busy', '');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">' + label + '</span>';
+    return function () {
+        btn.innerHTML = html;
+        form.removeAttribute('data-busy');
+        // app.js's check, which listens for this
+        form.dispatchEvent(new Event('change'));
+    };
+}
+
 // ── Edit settings form ──
 (function () {
     var form = document.getElementById('edit-server-form');
     if (!form) return;
     var serverId = form.dataset.serverId;
-    var backupCheck = document.getElementById('saveBackup');
-    var SAVE_BTN_HTML = '<span class="material-icons-outlined" style="font-size: 1.25rem;">save</span> <span class="icon-label">Save Changes</span>';
-
     // Assign Group sits alone on the last row of Advanced Options, so it gets
     // centred the same way the create form centres a lone column. Once is
     // enough here: which columns render is decided server-side (custom JAR URL
     // vs version and port), and nothing hides one after load.
     centerLoneRowItems(form);
 
-    form.addEventListener('submit', async function (e) {
-        e.preventDefault();
-        if (!form.reportValidity()) return;
-        var btn = form.querySelector('button[type="submit"]');
-        var wantBackup = !!(backupCheck && backupCheck.checked);
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">' +
-                (wantBackup ? 'Backing up & saving...' : 'Saving...') + '</span>';
+    form.addEventListener('submit', function (e) { e.preventDefault(); });
+
+    // The version and the jar address aren't here, as each has its own prompt
+    // and is changed by that alone.
+    var fields = ['name', 'port', 'gamemode', 'difficulty', 'levelType', 'seed', 'memory', 'javaArgs', 'group']
+        .map(function (id) { return document.getElementById(id); });
+    var url = '/api/v1/servers/' + serverId + '/edit';
+    // What a running server only reads when it starts. The name and the group
+    // are Craftbox's own.
+    var needRestart = ['port', 'gamemode', 'difficulty', 'levelType', 'seed', 'memory', 'javaArgs'];
+
+    saveCard.allSaved = 'Settings saved.';
+    saveCard.afterSave = function (results, returnFocus) {
+        if (results.some(function (r) { return r.needsRestart; })) offerRestart(returnFocus);
+    };
+    // Everything goes in one request, so that the backup comes before all of it
+    saveCard.saveBehindBackup = async function (parts) {
+        var body = { backup: true };
+        parts.forEach(function (part) {
+            var values = part.values();
+            if (values.extras) values.extras = Object.assign({}, body.extras, values.extras);
+            Object.assign(body, values);
+        });
+        var what = parts.length === 1 && parts[0].what || 'settings';
+        var icon = body.icon;
+        var result = await saveCard.saveWithBackup(serverId, function (upload) {
+            if (!upload) return apiFetch(url, { method: 'POST', body: body });
+            var rest = Object.assign({}, body);
+            delete rest.icon;
+            if (rest.extras) rest.extras = JSON.stringify(rest.extras);
+            return uploadFile(url, icon, Object.assign({ fieldName: 'icon', fields: rest }, upload));
+        }, what, 'Failed to save ' + what + '.', icon instanceof File);
+        if (result.ok && body.name) showSaved(body);
+        return result;
+    };
+    var settings = {
+        fields: fields,
+        saved: 'Settings saved.',
+        trims: true,
+        // All of them, as the server clears a seed or Java arguments left out
+        values: function () {
+            var body = {};
+            fields.forEach(function (field) { body[field.name] = field.value.trim(); });
+            return body;
+        },
+        save: async function () {
+            var body = settings.values();
+            var restart = fields.some(function (field) { return needRestart.includes(field.id) && saveCard.changed(field); });
+            var result = saveCard.result(await apiFetch(url, { method: 'POST', body: body }), 'Failed to save settings.');
+            if (result.ok) {
+                result.needsRestart = restart;
+                showSaved(body);
+            }
+            return result;
         }
+    };
+    saveCard.add(settings);
 
-        var body = _formToBody(form);
-        body.backup = wantBackup;
-
-        // With a backup, the save is a long background operation (stop → back up →
-        // apply → restart): no blocking overlay, the state badge tracks it live.
-        if (wantBackup) return saveWithRestorePoint(btn, body);
-
-        showOverlay('Saving settings...', 'Please wait while your changes are applied.');
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/edit', { method: 'POST', body: body });
-        hideOverlay();
-        if (!res.ok) {
-            showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save settings.', 'danger');
-            if (btn) { btn.disabled = false; btn.innerHTML = SAVE_BTN_HTML; }
-            return;
-        }
-        flashToast('Settings saved.', 'success');
-        ((res.data && res.data.warnings) || []).forEach(function (w) { flashToast(w, 'warning'); });
-        // Reload with ?saved=1 so the restart-modal auto-shows
-        window.location.href = '/servers/' + serverId + '/edit?saved=1';
-    });
-
-    async function saveWithRestorePoint(btn, body) {
-        showToast('Creating a backup, then saving your changes...', 'info');
-
-        // Attach before the POST — the backend may finish first on a small server.
-        var done = awaitOperation(serverId, 'settings-save');
-
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/edit', { method: 'POST', body: body });
-        if (!res.ok) {
-            done.cancel();
-            showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save settings.', 'danger');
-            if (btn) { btn.disabled = false; btn.innerHTML = SAVE_BTN_HTML; }
-            return;
-        }
-
-        var msg = await done;
-        if (msg.status === 'failed') {
-            showToast('Save failed: ' + (msg.error || 'unknown error'), 'danger');
-            if (btn) { btn.disabled = false; btn.innerHTML = SAVE_BTN_HTML; }
-            return;
-        }
-        // The server was already restarted (if it had been running), so there is
-        // nothing left for the restart modal to offer — reload without ?saved=1.
-        var payload = msg.payload || {};
-        if (payload.warning) {
-            flashToast(payload.warning, 'warning');
-        } else {
-            flashToast('Backup created and settings saved.' +
-                (payload.restarted ? ' Server restarted.' : ''), 'success');
-        }
-        ((res.data && res.data.warnings) || []).forEach(function (w) { flashToast(w, 'warning'); });
-        window.location.href = '/servers/' + serverId + '/edit';
+    // The rest of the page follows the new name, port, memory and group
+    function showSaved(body) {
+        var oldName = document.getElementById('server-name-label').textContent;
+        showServerFacts(body);
+        document.getElementById('server-back-link').href = body.group
+            ? '/dashboard/groups/' + encodeURIComponent(body.group)
+            : '/dashboard';
+        document.querySelectorAll('[data-ports-in-use]').forEach(function (input) {
+            var ports = JSON.parse(input.dataset.portsInUse);
+            ports.filter(function (p) { return p.id === serverId; }).forEach(function (p) {
+                p.name = body.name;
+                p.port = Number(body.port);
+            });
+            input.dataset.portsInUse = JSON.stringify(ports);
+        });
+        // Suggestions for a copy and a template, unless they've been changed
+        var rename = function (text) { return text.replace(oldName, function () { return body.name; }); };
+        document.title = rename(document.title);
+        var nextPort = function () { return String(Number(body.port) + 1); };
+        [['dup-name', rename], ['dup-port', nextPort], ['template-name', rename]]
+            .forEach(function ([id, suggest]) {
+                var input = document.getElementById(id);
+                var value = suggest(input.defaultValue);
+                if (input.value === input.defaultValue) input.value = value;
+                input.defaultValue = value;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
     }
 })();
 
-// Toggle handlers for auto-restart and auto-start switches
+// ── Advertised IP ──
+(function () {
+    var input = document.getElementById('advertisedIp');
+    var form = document.getElementById('edit-server-form');
+    if (!input || !form) return;
+    var part = {
+        fields: [input],
+        trims: true,
+        values: function () { return { extras: { advertisedIp: input.value.trim() } }; },
+        save: async function () {
+            var value = input.value.trim();
+            part.saved = value ? 'Advertised IP saved.' : 'Advertised IP cleared.';
+            return saveCard.result(await apiFetch('/api/v1/servers/' + form.dataset.serverId + '/advertisedip', {
+                method: 'POST',
+                body: { value: value }
+            }), 'Failed to save advertised IP.');
+        }
+    };
+    saveCard.add(part);
+})();
+
+// ── Auto-restart, auto-start and the public status page ──
+// Each is saved by itself, and only when it was changed here, as the Console
+// page and the API can change them too.
 (function () {
     document.querySelectorAll('.toggle-switch').forEach(function (el) {
-        el.addEventListener('change', async function () {
-            const serverId = el.dataset.serverId;
-            const endpoint = el.dataset.endpoint;
-            const friendlyName = el.dataset.label || endpoint;
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/' + endpoint, {
-                method: 'POST',
-                body: { enabled: el.checked }
-            });
-            if (!res.ok) {
-                el.checked = !el.checked;
-                showToast('Failed to update ' + friendlyName + '.', 'danger');
-                return;
+        var label = el.dataset.label;
+        var part = {
+            fields: [el],
+            values: function () { return { extras: { [el.id]: el.checked } }; },
+            save: async function () {
+                part.saved = label.charAt(0).toUpperCase() + label.slice(1) + ' ' + (el.checked ? 'enabled.' : 'disabled.');
+                return saveCard.result(await apiFetch('/api/v1/servers/' + el.dataset.serverId + '/' + el.dataset.endpoint, {
+                    method: 'POST',
+                    body: { enabled: el.checked }
+                }), 'Failed to update ' + label + '.');
             }
-            showToast(friendlyName.charAt(0).toUpperCase() + friendlyName.slice(1) + ' ' + (el.checked ? 'enabled.' : 'disabled.'), 'success');
-        });
+        };
+        saveCard.add(part);
     });
 })();
 
@@ -369,146 +426,92 @@ function describeContentUpdate(update, label, version) {
     });
 })();
 
-// ── Advertised IP save on button click ──
-(function () {
-    var input = document.getElementById('advertisedIp');
-    var btn = document.getElementById('save-advertised-ip');
-    if (!input || !btn) return;
-    var serverId = btn.dataset.serverId;
-
-    input.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); btn.click(); }
-    });
-
-    btn.addEventListener('click', async function () {
-        var value = input.value.trim();
-
-        btn.disabled = true;
-        input.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/advertisedip', {
-            method: 'POST',
-            body: { value: value }
-        });
-        btn.textContent = res.ok ? 'Saved!' : 'Error';
-        if (res.ok) {
-            showToast(value ? 'Advertised IP saved.' : 'Advertised IP cleared.', 'success');
-        } else {
-            showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save advertised IP.', 'danger');
-        }
-        setTimeout(function () {
-            btn.textContent = 'Save';
-            btn.disabled = false;
-            input.disabled = false;
-        }, 2000);
-    });
-})();
-
-// ── Server Icon Upload, Drag-and-Drop, Delete & Reset ──
+// ── Server icon ──
+// #icon-change says what the icon will be, and the save card treats it like any
+// other field. It's '' for the icon the page came with, 'none', 'default', or a
+// key of `picked`.
 (function () {
     var dropZone = document.getElementById('icon-drop-zone');
+    if (!dropZone) return;
+    var dropArea = dropZone.querySelector('.icon-drop-area');
     var fileInput = document.getElementById('icon-upload');
     var resetBtn = document.getElementById('icon-reset-btn');
     var deleteBtn = document.getElementById('icon-delete-btn');
     var preview = document.getElementById('icon-preview');
     var placeholder = document.getElementById('icon-placeholder');
     var statusEl = document.getElementById('icon-status');
-    var dropArea = dropZone ? dropZone.querySelector('.icon-drop-area') : null;
-    if (!dropZone || !fileInput) return;
+    var change = document.getElementById('icon-change');
 
-    var serverId = dropZone.dataset.serverId;
-    var hasIcon = false;
+    var url = '/api/v1/servers/' + dropZone.dataset.serverId + '/icon';
+    var current = preview.getAttribute('src');
+    var picked = {}; // key → { file, src }
+    var picks = 0;
 
-    function showRestartModal() {
-        var modalEl = document.getElementById('restartModal');
-        // Live state — a server that has since stopped needs no restart prompt.
-        if (modalEl && !isServerStopped()) {
-            new bootstrap.Modal(modalEl).show();
-        }
+    function showIcon(on) {
+        preview.style.display = on ? 'block' : 'none';
+        placeholder.classList.toggle('d-none', on);
+        placeholder.classList.toggle('d-flex', !on);
+        deleteBtn.classList.toggle('d-none', !on);
+        deleteBtn.classList.toggle('d-flex', on);
     }
+    // It may have been removed while the picture loaded
+    preview.addEventListener('load', function () { showIcon(change.value !== 'none'); });
+    preview.addEventListener('error', function () { showIcon(false); });
 
-    function showIcon() {
-        hasIcon = true;
-        preview.style.display = 'block';
-        placeholder.style.display = 'none';
-        deleteBtn.classList.remove('d-none');
-        deleteBtn.classList.add('d-flex');
-    }
-
-    function showPlaceholder() {
-        hasIcon = false;
-        preview.style.display = 'none';
-        placeholder.style.display = 'flex';
-        deleteBtn.classList.add('d-none');
-        deleteBtn.classList.remove('d-flex');
-    }
-
-    function showSpinner() {
-        preview.style.display = 'none';
-        placeholder.innerHTML =
-            '<div class="spinner-border text-body-secondary" style="width: 2rem; height: 2rem; opacity: 0.5;"></div>';
-        placeholder.style.display = 'flex';
-        deleteBtn.classList.add('d-none');
-        deleteBtn.classList.remove('d-flex');
-        dropArea.style.pointerEvents = 'none';
-    }
-
-    function hideSpinner() {
-        placeholder.innerHTML =
-            '<span class="material-icons-outlined" style="font-size: 2.5rem;">image</span>' +
-            '<small style="font-size: 0.65rem; margin-top: 2px;">Click or drop PNG</small>';
-        dropArea.style.pointerEvents = '';
-    }
-
-    preview.addEventListener('load', showIcon);
-    preview.addEventListener('error', showPlaceholder);
-    if (preview.src) {
-        var src = preview.src;
-        preview.src = '';
-        preview.src = src;
-    }
-
-    function showStatus(type, msg) {
-        statusEl.className = 'mt-2 small text-' + type;
+    function showError(msg) {
         statusEl.textContent = msg;
     }
 
-    var uploading = false;
-    // Named uploadIcon so it does not shadow the global uploadFile (dgup.js).
-    async function uploadIcon(file) {
-        if (!file || uploading) return;
-        uploading = true;
+    function choose(value) {
+        change.value = value;
+        change.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    // Also after Cancel, which puts the last saved value back
+    function show() {
+        showError('');
+        var src = change.value === 'default' ? dropZone.dataset.defaultIcon
+            : picked[change.value] ? picked[change.value].src
+                : change.value === 'none' ? null : current;
+        if (src) preview.src = src;
+        else showIcon(false);
+    }
+    change.value = current ? '' : 'none';
+    change.addEventListener('change', show);
+    show();
+
+    function pick(file) {
+        if (!file) return;
+        var key = 'picked-' + (++picks);
         if (file.type !== 'image/png') {
-            showStatus('danger', 'Only PNG files are allowed.');
-            uploading = false;
+            showError('Only PNG files are allowed.');
             return;
         }
         if (file.size > 20 * 1024 * 1024) {
-            showStatus('danger', 'Icon exceeds the 20 MB limit.');
-            uploading = false;
+            showError('Icon exceeds the 20 MB limit.');
             return;
         }
-
-        showSpinner();
-        resetBtn.disabled = true;
-        showStatus('body-secondary', 'Uploading...');
-
-        // Chunks icons over the threshold; small ones stay a single request.
-        var res = await uploadFile('/api/v1/servers/' + serverId + '/icon', file, { fieldName: 'icon' });
-        hideSpinner();
-        if (res.ok && res.data && res.data.success) {
-            showStatus('success', 'Icon updated. Restart the server for changes to take effect.');
-            showToast('Icon updated.', 'success');
-            preview.src = '/api/v1/servers/' + serverId + '/icon?t=' + Date.now();
-            showRestartModal();
-        } else {
-            showStatus('danger', (res.data && res.data.error) || 'Upload failed.');
-            showToast((res.data && res.data.error) || 'Failed to update icon.', 'danger');
-            showPlaceholder();
-        }
-        resetBtn.disabled = false;
-        uploading = false;
+        // Opened first, so that a broken picture is refused now and not on saving
+        var bad = function () { showError('Not a valid image.'); };
+        var reader = new FileReader();
+        reader.onerror = bad;
+        // Its own copy, as the file may change or go before it's saved
+        var copy;
+        reader.onload = function () {
+            var img = new Image();
+            img.onerror = bad;
+            img.onload = function () {
+                // Another one may have been picked meanwhile
+                if (key !== 'picked-' + picks) return;
+                picked[key] = { file: copy, src: reader.result };
+                choose(key);
+            };
+            img.src = reader.result;
+        };
+        file.arrayBuffer().then(function (bytes) {
+            copy = new File([bytes], file.name, { type: file.type });
+            reader.readAsDataURL(copy);
+        }, bad);
     }
 
     dropArea.addEventListener('click', function () {
@@ -516,7 +519,7 @@ function describeContentUpdate(update, label, version) {
     });
 
     fileInput.addEventListener('change', function () {
-        uploadIcon(fileInput.files[0]);
+        pick(fileInput.files[0]);
         fileInput.value = '';
     });
 
@@ -525,20 +528,17 @@ function describeContentUpdate(update, label, version) {
 
     dropArea.addEventListener('dragover', function (e) {
         e.preventDefault();
-        if (uploading) return;
         dropArea.style.borderColor = 'var(--craftbox-green)';
         dropArea.style.boxShadow = '0 0 0 2px rgba(76, 175, 80, 0.3)';
     });
 
     dropArea.addEventListener('dragleave', function () {
-        if (uploading) return;
         dropArea.style.borderColor = '';
         dropArea.style.boxShadow = '';
     });
 
     dropArea.addEventListener('drop', function (e) {
         e.preventDefault();
-        if (uploading) return;
         dropArea.style.borderColor = '';
         dropArea.style.boxShadow = '';
         // Synchronously, before the drop event's item list is emptied. The icon
@@ -547,49 +547,49 @@ function describeContentUpdate(update, label, version) {
         var dropped = readDroppedItems(e.dataTransfer);
         if (dropped.files.length === 0) {
             if (dropped.folders.length > 0) {
-                showStatus('danger', folderDropMessage(dropped.folders, 'Drop the PNG file itself.'));
+                showError(folderDropMessage(dropped.folders, 'Drop the PNG file itself.'));
             }
             return;
         }
-        uploadIcon(dropped.files[0]);
+        pick(dropped.files[0]);
     });
 
-    deleteBtn.addEventListener('click', async function (e) {
+    deleteBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        deleteBtn.disabled = true;
-        resetBtn.disabled = true;
-        showStatus('body-secondary', 'Removing...');
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/icon', { method: 'DELETE' });
-        if (res.ok && res.data && res.data.success) {
-            showStatus('success', 'Icon removed. Restart the server for changes to take effect.');
-            showToast('Icon removed.', 'success');
-            showPlaceholder();
-            showRestartModal();
-        } else {
-            showStatus('danger', (res.data && res.data.error) || 'Delete failed.');
-            showToast((res.data && res.data.error) || 'Failed to remove icon.', 'danger');
-        }
-        deleteBtn.disabled = false;
-        resetBtn.disabled = false;
+        picks++;
+        choose('none');
+    });
+    resetBtn.addEventListener('click', function () {
+        picks++;
+        choose('default');
     });
 
-    if (resetBtn) {
-        resetBtn.addEventListener('click', async function () {
-            resetBtn.disabled = true;
-            showStatus('body-secondary', 'Resetting...');
-            var res = await apiFetch('/api/v1/servers/' + serverId + '/icon/reset', { method: 'POST', body: {} });
-            if (res.ok && res.data && res.data.success) {
-                showStatus('success', 'Icon reset to default. Restart the server for changes to take effect.');
-                showToast('Icon reset to default.', 'success');
-                preview.src = '/api/v1/servers/' + serverId + '/icon?t=' + Date.now();
-                showRestartModal();
+    var part = {
+        fields: [change],
+        controls: [resetBtn],
+        what: 'icon',
+        values: function () {
+            return { icon: picked[change.value] ? picked[change.value].file : change.value };
+        },
+        save: async function () {
+            var icon = part.values().icon;
+            var result;
+            if (icon === 'none') {
+                part.saved = 'Icon removed.';
+                result = saveCard.result(await apiFetch(url, { method: 'DELETE' }), 'Failed to remove icon.');
+            } else if (icon === 'default') {
+                part.saved = 'Icon reset to default.';
+                result = saveCard.result(await apiFetch(url + '/reset', { method: 'POST', body: {} }), 'Failed to reset icon.');
             } else {
-                showStatus('danger', (res.data && res.data.error) || 'Reset failed.');
-                showToast((res.data && res.data.error) || 'Failed to reset icon.', 'danger');
+                part.saved = 'Icon updated.';
+                // Chunks icons over the threshold; small ones stay a single request.
+                result = saveCard.result(await uploadFile(url, icon, { fieldName: 'icon' }), 'Failed to update icon.');
             }
-            resetBtn.disabled = false;
-        });
-    }
+            result.needsRestart = true;
+            return result;
+        }
+    };
+    saveCard.add(part);
 })();
 
 // ── Duplicate form ──
@@ -599,18 +599,24 @@ function describeContentUpdate(update, label, version) {
     var serverId = form.dataset.serverId;
 
     async function submitDuplicate() {
-        var btn = document.getElementById('duplicate-btn');
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Duplicating...</span>';
-        }
+        // A second click, as the dialog closes
+        if (form.hasAttribute('data-busy')) return;
+        var done = _busyButton(form, 'Duplicating…');
         showOverlay('Duplicating server...', 'Copying server files. This may take a moment.');
 
         var res = await apiFetch('/api/v1/servers/' + serverId + '/duplicate', { method: 'POST', body: _formToBody(form) });
         if (!res.ok) {
             hideOverlay();
             showToast((res.data && (res.data.message || res.data.error)) || 'Failed to duplicate server.', 'danger');
-            if (btn) { btn.disabled = false; btn.textContent = 'Duplicate'; }
+            done();
+            return;
+        }
+        // Opening the copy would lose them
+        if (saveCard.hasChanges()) {
+            hideOverlay();
+            showToast('Server duplicated.', 'success');
+            ((res.data && res.data.warnings) || []).forEach(function (w) { showToast(w, 'warning'); });
+            done();
             return;
         }
         flashToast('Server duplicated.', 'success');
@@ -656,18 +662,21 @@ function describeContentUpdate(update, label, version) {
     if (!form) return;
 
     async function submitTemplate() {
-        var btn = document.getElementById('template-btn');
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
-        }
+        if (form.hasAttribute('data-busy')) return;
+        var done = _busyButton(form, 'Saving…');
         showOverlay('Saving template...', 'This may take a moment.');
 
         var res = await apiFetch('/api/v1/templates', { method: 'POST', body: _formToBody(form) });
         hideOverlay();
         if (!res.ok) {
             showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save template.', 'danger');
-            if (btn) { btn.disabled = false; btn.textContent = 'Save as Template'; }
+            done();
+            return;
+        }
+        // Opening the templates would lose them
+        if (saveCard.hasChanges()) {
+            showToast('Template saved.', 'success');
+            done();
             return;
         }
         flashToast('Template saved.', 'success');
@@ -686,6 +695,8 @@ function describeContentUpdate(update, label, version) {
             e.preventDefault();
             if (!form.reportValidity()) return;
             if (isServerStopped()) {
+                // An earlier one from this page may have asked for a stop and a start
+                document.getElementById('tmpl-stop-first').value = 'false';
                 submitTemplate();
                 return;
             }

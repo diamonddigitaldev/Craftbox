@@ -3,7 +3,7 @@
 // violation, a failed request or an error toast; then the main flows are
 // driven through the real UI: signing in, creating a server from the create
 // page, starting it, sending console commands and recalling them, and saving
-// a file, Properties (plainly and with a restore-point backup) and Settings.
+// everything the save card saves (see saving.mjs).
 //
 //   CRAFTBOX_URL=http://localhost:6464 node test/ci/browser.mjs
 //
@@ -14,6 +14,7 @@ import {
     CI_USER, createRunner, assert, assertStatus
 } from './lib.mjs';
 import { launchChrome } from './chrome.mjs';
+import { savingSteps } from './saving.mjs';
 
 const PROVISION_TIMEOUT = 10 * 60_000;
 const START_TIMEOUT = 5 * 60_000;
@@ -37,7 +38,6 @@ async function assertClean(what) {
     const problems = await pageProblems();
     assert(problems.length === 0, `${what}:\n${problems.join('\n')}`);
 }
-const readFile = async (id, path) => (await api('GET', `/servers/${id}/file?path=${encodeURIComponent(path)}`)).body?.file?.content;
 
 let vanilla = null;
 let fabric = null;
@@ -234,88 +234,8 @@ if (signedIn && vanilla && fabric) {
         });
     }
 
-    await run.step('saves a file in the editor', async () => {
-        assertStatus(await api('POST', `/servers/${vanilla.id}/edit-file`, { filePath: 'ci-dir/notes.txt', content: 'before\n' }), 200, 'seed file');
-        await page.goto(`/servers/${vanilla.id}/edit-file?path=ci-dir/notes.txt`);
-        await page.type('#file-editor', 'after, from the browser\n');
-        const landed = await page.navigation(() => page.click('button[type="submit"][form="editor-form"]'));
-        assert(landed === `/servers/${vanilla.id}/files/ci-dir`, `landed on ${landed}`);
-        const content = await readFile(vanilla.id, 'ci-dir/notes.txt');
-        assert(content === 'after, from the browser\n', `file holds ${JSON.stringify(content)}`);
-        await assertClean('the file editor');
-    });
-
-    await run.step('saves Properties', async () => {
-        await page.goto(`/servers/${vanilla.id}/properties`);
-        await page.type('#properties-form [name="max-players"]', '12');
-        // It reloads with ?saved=1, which restart-modal.js reads and drops
-        const landed = await page.navigation(() => page.click('#properties-form button[type="submit"]'));
-        assert(landed === `/servers/${vanilla.id}/properties`, `landed on ${landed}`);
-        const props = await readFile(vanilla.id, 'server.properties');
-        assert(/^max-players=12$/m.test(props), 'max-players not saved');
-        assert(/^online-mode=true$/m.test(props) && /^pvp=true$/m.test(props), 'the save switched other toggles off');
-        await assertClean('the Properties page');
-    });
-
-    await run.step('saves Properties behind a restore-point backup', async () => {
-        const before = (await api('GET', `/servers/${vanilla.id}/backups`)).body.backups.length;
-        await page.goto(`/servers/${vanilla.id}/properties`);
-        await page.type('#properties-form [name="max-players"]', '13');
-        await page.click('#saveBackup');
-        const landed = await page.navigation(() => page.click('#properties-form button[type="submit"]'), { timeoutMs: 120_000 });
-        assert(landed === `/servers/${vanilla.id}/properties`, `landed on ${landed}`);
-        assert(/^max-players=13$/m.test(await readFile(vanilla.id, 'server.properties')), 'max-players not saved');
-        const backups = (await api('GET', `/servers/${vanilla.id}/backups`)).body.backups;
-        assert(backups.length === before + 1 && backups.some((b) => b.name === 'Pre-properties backup'),
-            `backups: ${backups.map((b) => b.name).join(', ')}`);
-        await assertClean('the Properties page after a restore-point save');
-    });
-
-    await run.step('saves the toggles', async () => {
-        await page.goto(`/servers/${vanilla.id}/properties`);
-        await page.click('#properties-form [name="pvp"]');
-        await page.click('#properties-form [name="allow-flight"]');
-        await page.navigation(() => page.click('#properties-form button[type="submit"]'));
-        const props = await readFile(vanilla.id, 'server.properties');
-        assert(/^pvp=false$/m.test(props) && /^allow-flight=true$/m.test(props), 'Properties toggles not saved');
-        assert(/^online-mode=true$/m.test(props), 'the save switched another toggle off');
-
-        await page.goto(`/servers/${vanilla.id}/edit`);
-        const line = () => page.eval(`document.getElementById('statusPagePublic-help').innerText.trim()`);
-        for (const id of ['autoRestart', 'autoStart', 'statusPagePublic']) {
-            const before = (await api('GET', `/servers/${vanilla.id}`)).body.server[id];
-            await page.click(`#${id}`);
-            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: `${id} to save` });
-            const after = (await api('GET', `/servers/${vanilla.id}`)).body.server[id];
-            assert(!!after === !before, `${id} was ${before}, now ${after}`);
-            const isPublic = (await api('GET', `/servers/${vanilla.id}`)).body.server.statusPagePublic;
-            assert(await line() === (isPublic ? 'Anyone can see this server on the status page.' : 'Only people with the direct link can see it.'),
-                `the status page is ${isPublic ? 'public' : 'unlisted'}, but it says: ${await line()}`);
-            await page.eval(`document.querySelectorAll('.toast').forEach((t) => t.remove())`);
-        }
-
-        // On, then off again, each read back from a fresh load of the page
-        for (const on of [true, false]) {
-            await page.goto(`/servers/${vanilla.id}/backups`);
-            await page.click('#scheduleEnabled');
-            await page.waitFor(`document.querySelector('.toast.text-bg-success')`, { what: 'the schedule to save' });
-            await page.goto(`/servers/${vanilla.id}/backups`);
-            assert(await page.eval(`document.getElementById('scheduleEnabled').checked`) === on, `the schedule isn't ${on ? 'on' : 'off'}`);
-        }
-        await assertClean('the toggles');
-    });
-
-    await run.step('saves Settings', async () => {
-        await page.goto(`/servers/${vanilla.id}/edit`);
-        await page.click('a[href="#advancedOptions"]');
-        await page.waitFor(`document.getElementById('advancedOptions').classList.contains('show')`, { what: 'Advanced Options to open' });
-        await page.type('#memory', '1536');
-        const landed = await page.navigation(() => page.click('#edit-server-form button[type="submit"]'));
-        assert(landed === `/servers/${vanilla.id}/edit`, `landed on ${landed}`);
-        const server = (await api('GET', `/servers/${vanilla.id}`)).body.server;
-        assert(server.memory === 1536 && server.name === 'CI Browser', `memory ${server.memory}, name ${server.name}`);
-        await assertClean('the Settings page');
-    });
+    console.log('Saving');
+    await savingSteps({ run, page, api, server: vanilla, pageProblems });
 }
 
 await browser.close();

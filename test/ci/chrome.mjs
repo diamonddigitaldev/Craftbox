@@ -106,6 +106,8 @@ async function openPage(cdp) {
 
     let problems = [];
     let loads = 0;
+    let leaveWarnings = 0;
+    let stay = false;
     const inflight = new Map();
     let lastActivity = Date.now();
     const origin = new URL(BASE_URL).origin;
@@ -146,7 +148,8 @@ async function openPage(cdp) {
     // Leaving a page with unsaved edits asks first; anything else is a problem
     on('Page.javascriptDialogOpening', ({ type, message }) => {
         if (type !== 'beforeunload') problems.push(`${type} dialog: ${message}`);
-        send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+        else leaveWarnings++;
+        send('Page.handleJavaScriptDialog', { accept: !(stay && type === 'beforeunload') }).catch(() => {});
     });
 
     await Promise.all(['Page.enable', 'Runtime.enable', 'Log.enable', 'Network.enable'].map((m) => send(m)));
@@ -162,6 +165,28 @@ async function openPage(cdp) {
             const taken = problems;
             problems = [];
             return taken;
+        },
+        // How often leaving has asked first, since the last call
+        takeLeaveWarnings() {
+            const taken = leaveWarnings;
+            leaveWarnings = 0;
+            return taken;
+        },
+        // Run `action` and answer "stay" if leaving asks
+        async staying(action) {
+            stay = true;
+            try {
+                await action();
+                await sleep(1000);
+            } finally {
+                stay = false;
+            }
+        },
+        // Show the page as a phone would, or as someone who has animations off
+        // would see it; without arguments, as before
+        async emulate({ width = 0, height = 0, reducedMotion = false } = {}) {
+            await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: width > 0 });
+            await send('Emulation.setEmulatedMedia', { features: reducedMotion ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [] });
         },
         async eval(expression) {
             const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -222,12 +247,24 @@ async function openPage(cdp) {
             })()`);
             await send('Input.insertText', { text });
         },
+        // Empty a field the way a person does, so the page hears about it
+        clear: (selector) => page.eval(`(() => {
+            const el = document.querySelector(${JSON.stringify(selector)});
+            el.focus();
+            el.select();
+            document.execCommand('delete');
+            return el.value;
+        })()`),
         // Insert text at the cursor, over anything selected
         insert: (text) => send('Input.insertText', { text }),
-        async press(key) {
-            const codes = { Enter: 13, ArrowUp: 38, ArrowDown: 40 };
-            const base = { key, code: key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key] };
-            await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: key === 'Enter' ? '\r' : undefined });
+        async press(key, { ctrl = false, shift = false } = {}) {
+            const codes = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, ArrowUp: 38, ArrowDown: 40, s: 83 };
+            const text = { Enter: '\r', ' ': ' ' }[key];
+            const base = {
+                key, code: { ' ': 'Space', s: 'KeyS' }[key] || key, modifiers: (ctrl ? 2 : 0) + (shift ? 8 : 0),
+                windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key]
+            };
+            await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text });
             await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
         },
         close: () => cdp.send('Target.closeTarget', { targetId })

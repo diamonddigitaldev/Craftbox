@@ -2,10 +2,10 @@
 (function () {
     var input = document.getElementById('motd-input');
     var previewEl = document.getElementById('motd-preview');
-    var saveBtn = document.getElementById('motd-save-btn');
-    if (!input || !previewEl || !saveBtn) return;
+    var form = document.getElementById('edit-server-form');
+    if (!input || !previewEl || !form) return;
 
-    var serverId = saveBtn.dataset.serverId;
+    var serverId = form.dataset.serverId;
 
     // The § character used in Minecraft formatting
     var SECTION = '\u00A7';
@@ -131,7 +131,8 @@
         input.value = input.value.substring(0, start) + text + input.value.substring(end);
         input.selectionStart = input.selectionEnd = start + text.length;
         input.focus();
-        updatePreview();
+        // As typing would, for the preview and the save card
+        input.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
     // ── Color buttons ──
@@ -151,52 +152,31 @@
     // Initial render
     updatePreview();
 
-    // ── Save MOTD (same pattern as Save Retention on backups page) ──
-    var motdStatus = document.getElementById('motd-status');
-
-    function showMotdStatus(type, msg) {
-        motdStatus.className = 'mt-2 small text-' + type;
-        motdStatus.textContent = msg;
+    // ── Saving ──
+    // Escape all non-ASCII characters to \uXXXX for Java's server.properties format
+    function escapeNonAscii(str) {
+        return str.replace(/[^\x00-\x7F]/g, function (ch) {
+            return '\\u' + ('0000' + ch.charCodeAt(0).toString(16)).slice(-4);
+        });
     }
 
-    saveBtn.addEventListener('click', async function () {
-        saveBtn.disabled = true;
-        saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span class="icon-label">Saving...</span>';
-        motdStatus.textContent = '';
-
-        // Escape all non-ASCII characters to \uXXXX for Java's server.properties format
-        var lines = input.value.split('\n');
-        function escapeNonAscii(str) {
-            return str.replace(/[^\x00-\x7F]/g, function (ch) {
-                return '\\u' + ('0000' + ch.charCodeAt(0).toString(16)).slice(-4);
-            });
+    saveCard.add({
+        fields: [input],
+        filled: true,
+        saved: 'MOTD saved.',
+        what: 'MOTD',
+        values: function () {
+            var lines = input.value.split('\n');
+            var val1 = escapeNonAscii(lines[0] || '');
+            var val2 = escapeNonAscii(lines[1] || '');
+            return { motd: val1 + (val2 ? '\\n' + val2 : '') };
+        },
+        save: async function () {
+            var res = await apiFetch('/api/v1/servers/' + serverId + '/motd', { method: 'POST', body: this.values() });
+            var result = saveCard.result(res, 'Failed to save MOTD.');
+            result.needsRestart = true;
+            return result;
         }
-        var val1 = escapeNonAscii(lines[0] || '');
-        var val2 = escapeNonAscii(lines[1] || '');
-        var motd = val1 + (val2 ? '\\n' + val2 : '');
-
-        var res = await apiFetch('/api/v1/servers/' + serverId + '/motd', {
-            method: 'POST',
-            body: { motd: motd }
-        });
-        if (res.ok) {
-            saveBtn.textContent = 'Saved!';
-            showMotdStatus('success', 'Restart the server for changes to take effect.');
-            showToast('MOTD saved.', 'success');
-            var modalEl = document.getElementById('restartModal');
-            // Live state — a server that has since stopped needs no restart prompt.
-            if (modalEl && !isServerStopped()) {
-                new bootstrap.Modal(modalEl).show();
-            }
-        } else {
-            saveBtn.textContent = 'Error';
-            showMotdStatus('danger', 'Failed to save MOTD.');
-            showToast((res.data && (res.data.message || res.data.error)) || 'Failed to save MOTD.', 'danger');
-        }
-        setTimeout(function () {
-            saveBtn.textContent = 'Save MOTD';
-            saveBtn.disabled = false;
-        }, 2000);
     });
 
     // ── Obfuscated text animation ──

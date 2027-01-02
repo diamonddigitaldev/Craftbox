@@ -11,11 +11,6 @@
             <p class="text-body-secondary mb-0">This server has no readable <code>server.properties</code> file yet.</p>
         </div>
         <% } else { %>
-        <div class="alert alert-info d-flex align-items-center gap-2 mb-3">
-            <span class="material-icons-outlined">info</span>
-            <span class="icon-label">Changes take effect on next server restart.</span>
-        </div>
-
         <form id="properties-form" data-server-id="<%= server.id %>" novalidate>
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 
@@ -122,19 +117,6 @@
             </div>
             <% } %>
 
-            <div class="form-check mb-3">
-                <input class="form-check-input" type="checkbox" id="saveBackup">
-                <label class="form-check-label" for="saveBackup">Create backup before saving</label>
-                <div class="form-text">
-                    Takes a restore point <em>before</em> the changes are applied, so restoring it undoes them.
-                    <span data-hide-when="stopped crashed"<%- ['stopped', 'crashed'].includes(server.state) ? ' class="d-none"' : '' %>>The server will be stopped for the backup and restarted afterwards.</span>
-                </div>
-            </div>
-
-            <button type="submit" class="btn btn-success w-100 d-flex align-items-center justify-content-center gap-2 mb-4">
-                <span class="material-icons-outlined" style="font-size: 1.25rem;">save</span>
-                <span class="icon-label">Save Properties</span>
-            </button>
         </form>
         <% } %>
     </div>
@@ -163,4 +145,8 @@
     </div>
 </div>
 
-<%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/properties.js', '/js/restart-modal.js'] }) %>
+<% if (Object.keys(properties).length > 0) { %>
+<%- include('../partials/saveCard', { backup: true, state: server.state }) %>
+<% } %>
+
+<%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/save-card.js', '/js/restart-modal.js', '/js/properties.js'] }) %>

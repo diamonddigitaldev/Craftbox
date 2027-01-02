@@ -46,23 +46,13 @@
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <input type="hidden" name="filePath" value="<%= filePath %>">
             <textarea name="content" id="file-editor" class="form-control border-0 rounded-0 font-monospace"
-                spellcheck="false"
+                spellcheck="false" aria-label="<%= fileName %>" aria-describedby="file-editor-help"
                 style="min-height: 500px; resize: vertical; font-size: 0.82rem; line-height: 1.6; background: var(--console-bg, #0d1117); color: var(--console-text, #c9d1d9); tab-size: 4;"><%= content %></textarea>
+            <div class="visually-hidden" id="file-editor-help">Tab adds spaces. Press Escape, then Tab, to leave the editor.</div>
         </form>
     </div>
 </div>
 
-<!-- Actions -->
-<div class="d-flex gap-2 mt-3 mb-4">
-    <button type="submit" form="editor-form" class="btn btn-success d-flex align-items-center gap-2 flex-grow-1 justify-content-center">
-        <span class="material-icons-outlined" style="font-size: 1.25rem;">save</span>
-        <span class="icon-label">Save File</span>
-    </button>
-    <% const parentDir = filePath.split('/').slice(0, -1).join('/'); %>
-    <a href="/servers/<%= server.id %>/files<%= parentDir ? '/' + parentDir : '' %>" class="btn btn-outline-secondary d-flex align-items-center gap-2">
-        <span class="material-icons-outlined" style="font-size: 1.25rem;">close</span>
-        <span class="icon-label">Cancel</span>
-    </a>
-</div>
+<%- include('../partials/saveCard', { discard: fileName }) %>
 
-<%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/file-editor.js'] }) %>
+<%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/save-card.js', '/js/file-editor.js'] }) %>

@@ -1,0 +1,49 @@
+<%# The card that slides up when something on the page is changed but not saved.
+    save-card.js shows it, and the page's own scripts say what it saves.
+    `backup`: offer a backup first. `discard`: the file whose changes Cancel
+    asks about. `state`: the server's state, for the line about stopping it. %>
+<% const _canBackup = typeof backup !== 'undefined' && backup; %>
+<div class="save-card" id="save-card" role="group" aria-label="Unsaved changes">
+    <div class="save-card-text">
+        <span class="material-icons-outlined text-warning" aria-hidden="true">edit</span>
+        <span class="icon-label">You have unsaved changes.</span>
+    </div>
+    <% if (_canBackup) { %>
+    <div class="form-check save-card-backup">
+        <input class="form-check-input" type="checkbox" id="saveBackup" autocomplete="off" aria-describedby="saveBackup-help">
+        <label class="form-check-label" for="saveBackup">Create backup first</label>
+    </div>
+    <div class="form-text save-card-help" id="saveBackup-help">
+        <span data-hide-when="stopped crashed"<%- ['stopped', 'crashed'].includes(state) ? ' class="d-none"' : '' %>>The server will stop for the backup, then start again.</span>
+    </div>
+    <% } %>
+    <div class="save-card-buttons">
+        <button type="button" class="btn btn-outline-secondary" id="save-card-cancel">Cancel</button>
+        <button type="button" class="btn btn-success d-flex align-items-center justify-content-center gap-2" id="save-card-save">
+            <span class="material-icons-outlined" style="font-size: 1.25rem;" aria-hidden="true">save</span>
+            <span class="icon-label">Save</span>
+        </button>
+    </div>
+</div>
+<div class="visually-hidden" role="status" id="save-card-status"></div>
+
+<% if (typeof discard !== 'undefined' && discard) { %>
+<div class="modal fade" id="discardModal" tabindex="-1" aria-labelledby="discardModal-title">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title d-flex align-items-center gap-2">
+                    <span class="material-icons-outlined text-danger" aria-hidden="true">delete</span>
+                    <span class="icon-label" id="discardModal-title">Discard Changes?</span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-break">Your changes to <%= discard %> will be lost.</div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Keep Editing</button>
+                <button type="button" class="btn btn-danger btn-sm" id="discard-btn">Discard</button>
+            </div>
+        </div>
+    </div>
+</div>
+<% } %>

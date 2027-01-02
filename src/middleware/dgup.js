@@ -311,7 +311,7 @@ function createDgupRouter(spec, handler) {
             return replayCachedResponse(res, session);
         }
         if (session.state === 'completing') {
-            return jsonError(res, 409, 'Completion already in progress.');
+            return jsonError(res, 409, 'Completion already in progress.', 'completing');
         }
 
         if (session.receivedChunks.size !== session.totalChunks) {
@@ -324,7 +324,7 @@ function createDgupRouter(spec, handler) {
             size = (await fs.promises.stat(session.partPath)).size;
         } catch {
             destroySession(key, session);
-            return jsonError(res, 500, 'Upload data is missing.');
+            return jsonError(res, 500, 'Upload data is missing.', 'retry');
         }
         if (size !== session.totalSize) {
             destroySession(key, session);
@@ -343,7 +343,7 @@ function createDgupRouter(spec, handler) {
         } catch (err) {
             session.state = 'uploading';
             log('error', `DGUP: failed to finalise upload: ${err.message}`);
-            return jsonError(res, 500, 'Failed to finalise upload.');
+            return jsonError(res, 500, 'Failed to finalise upload.', 'retry');
         }
         session.partPath = null; // the handler owns (and deletes) finalPath now
 

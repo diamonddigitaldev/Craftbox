@@ -30,7 +30,7 @@ test('reads the panel\'s own text', () => {
         ['views/login.ejs', 'Sign In'],
         ['views/partials/navbar.ejs', 'Sign Out'],
         ['src/routes/auth.js', 'Sign In'],
-        ['public/js/app.js', 'Your session has expired. Please sign in again.']
+        ['public/js/app.js', 'You\\\'ve been signed out. Please sign in again.']
     ]) {
         assert.ok(found.some((s) => s.where.startsWith(`${file}:`) && s.text === text), `${file}: ${text}`);
     }

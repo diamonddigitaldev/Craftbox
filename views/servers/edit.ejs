@@ -9,11 +9,6 @@ const _gate = 'stopped crashed'; %>
 
             <div class="row justify-content-center">
                 <div class="col-lg-8 col-xl-6">
-                    <div class="alert alert-info d-flex align-items-center gap-2 mb-3">
-                        <span class="material-icons-outlined">info</span>
-                        <span class="icon-label">Changes take effect on next server restart.</span>
-                    </div>
-
                     <div class="card">
                         <div class="card-body p-4">
                             <form id="edit-server-form" data-server-id="<%= server.id %>">
@@ -194,25 +189,6 @@ const _gate = 'stopped crashed'; %>
                                     </div>
                                 </div>
 
-                                <hr class="my-4">
-
-                                <div class="form-check mb-3">
-                                    <input class="form-check-input" type="checkbox" id="saveBackup">
-                                    <label class="form-check-label" for="saveBackup">Create backup before
-                                        saving</label>
-                                    <div class="form-text">
-                                        Takes a restore point <em>before</em> the changes are applied, so restoring it
-                                        undoes them.
-                                        <span data-hide-when="<%= _gate %>"<%- _canChangeJar ? ' class="d-none"' : '' %>>The server will be stopped for the backup and restarted afterwards.</span>
-                                    </div>
-                                </div>
-
-                                <button type="submit"
-                                    class="btn btn-success w-100 d-flex align-items-center justify-content-center gap-2"
-                                    data-validate-required>
-                                    <span class="material-icons-outlined" style="font-size: 1.25rem;">save</span>
-                                    <span class="icon-label">Save Changes</span>
-                                </button>
                             </form>
                         </div>
                     </div>
@@ -222,13 +198,13 @@ const _gate = 'stopped crashed'; %>
                         <div class="card-body p-4 text-center">
                             <h6 class="mb-3">Server Icon</h6>
                             <div class="d-inline-block position-relative mb-3" id="icon-drop-zone"
-                                data-server-id="<%= server.id %>">
+                                data-server-id="<%= server.id %>" data-default-icon="/img/craftbox-icon-64.png">
                                 <div class="icon-drop-area border rounded"
                                     style="width: 128px; height: 128px; overflow: hidden; background: #1a1a2e; cursor: pointer;">
                                     <img id="icon-preview" <% if (hasIcon) { %>src="/api/v1/servers/<%= server.id %>/icon"
                                         <% } %>
                                             alt="Server icon" width="128" height="128"
-                                            style="image-rendering: pixelated; display: none;">
+                                            style="image-rendering: pixelated; object-fit: cover; display: none;">
                                             <div id="icon-placeholder"
                                                 class="d-flex flex-column align-items-center justify-content-center text-body-secondary"
                                                 style="width: 128px; height: 128px;">
@@ -245,6 +221,7 @@ const _gate = 'stopped crashed'; %>
                                     <span class="material-icons-outlined" style="font-size: 0.875rem;">close</span>
                                 </button>
                                 <input type="file" id="icon-upload" accept="image/png" class="d-none">
+                                <input type="hidden" id="icon-change" value="" autocomplete="off">
                             </div>
                             <div class="d-flex gap-2 justify-content-center mb-2">
                                 <button type="button"
@@ -257,7 +234,7 @@ const _gate = 'stopped crashed'; %>
                             <p class="text-body-secondary mb-0" style="font-size: 0.8rem;">
                                 Shown in the Minecraft server list. PNG, up to 20 MB, resized to 64&times;64.
                             </p>
-                            <div id="icon-status" class="mt-2 small"></div>
+                            <div id="icon-status" class="mt-2 small text-danger" role="status"></div>
                         </div>
                     </div>
 
@@ -278,7 +255,7 @@ const _gate = 'stopped crashed'; %>
 
                             <!-- Editor -->
                             <div class="mb-3">
-                                <textarea class="form-control" id="motd-input" rows="2" maxlength="400"
+                                <textarea class="form-control" id="motd-input" rows="2" aria-label="MOTD" maxlength="400"
                                     placeholder="A Minecraft Server" autocomplete="off"
                                     style="resize: none;"></textarea>
                                 <div class="form-text">Two lines maximum. Use the buttons below to insert color and
@@ -356,12 +333,6 @@ const _gate = 'stopped crashed'; %>
                                 </div>
                             </div>
 
-                            <!-- Save -->
-                            <button type="button" class="btn btn-outline-secondary btn-sm" id="motd-save-btn"
-                                data-server-id="<%= server.id %>">
-                                Save MOTD
-                            </button>
-                            <div id="motd-status" class="mt-2 small"></div>
                         </div>
                     </div>
 
@@ -423,14 +394,9 @@ const _gate = 'stopped crashed'; %>
                                             help_outline
                                         </span>
                                     </label>
-                                    <div class="input-group">
-                                        <input type="text" class="form-control" id="advertisedIp" name="advertisedIp"
-                                            value="<%= server.advertisedIp || '' %>"
-                                            placeholder="e.g. play.example.com or 203.0.113.5" maxlength="253"
-                                            data-server-id="<%= server.id %>">
-                                        <button type="button" class="btn btn-outline-secondary" id="save-advertised-ip"
-                                            data-server-id="<%= server.id %>">Save</button>
-                                    </div>
+                                    <input type="text" class="form-control" id="advertisedIp" name="advertisedIp"
+                                        value="<%= server.advertisedIp || '' %>"
+                                        placeholder="e.g. play.example.com or 203.0.113.5" maxlength="253">
                                     <div class="form-text">Override the IP shown on the status page. Leave blank to use
                                         the Craftbox hostname automatically.</div>
                                 </div>
@@ -512,7 +478,7 @@ const _gate = 'stopped crashed'; %>
                                                 </div>
                                                 <%# One button either way — edit.js decides at submit time whether to
                                                     duplicate directly or open the stop-first modal, based on live state. %>
-                                                <button type="submit" id="duplicate-btn"
+                                                <button type="submit" id="duplicate-btn" data-validate-required
                                                     class="btn btn-outline-secondary d-flex align-items-center gap-1">
                                                     <span class="material-icons-outlined"
                                                         style="font-size: 1rem;">content_copy</span>
@@ -571,7 +537,7 @@ const _gate = 'stopped crashed'; %>
                                                         hyphens, underscores.</div>
                                                 </div>
                                                 <%# Single button; edit.js branches on live state at submit time. %>
-                                                <button type="submit" id="template-btn"
+                                                <button type="submit" id="template-btn" data-validate-required
                                                     class="btn btn-outline-secondary d-flex align-items-center gap-1">
                                                     <span class="material-icons-outlined"
                                                         style="font-size: 1rem;">bookmark_add</span>
@@ -803,7 +769,9 @@ const _gate = 'stopped crashed'; %>
             </div>
 
 
+            <%- include('../partials/saveCard', { backup: true, state: server.state }) %>
+
             <%- include('../partials/version-picker-modal') %>
 
-            <%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/version-picker.js', '/js/edit.js'
-                , '/js/motd.js', '/js/restart-modal.js', '/js/group-picker.js' ] }) %>
+            <%- include('../partials/foot', { scripts: ['/js/serverState.js', '/js/version-picker.js', '/js/save-card.js', '/js/restart-modal.js'
+                , '/js/edit.js', '/js/motd.js', '/js/group-picker.js' ] }) %>
