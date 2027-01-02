@@ -446,7 +446,7 @@ var saveCard = (function () {
     // is for a failure, or for a success that says more than part.saved.
     api.result = function (res, failed) {
         if (res.ok) return { ok: true, data: res.data, warnings: (res.data && res.data.warnings) || [] };
-        if (res.status === 401) return { ok: false, message: 'Your session has expired. Please sign in again.' };
+        if (res.status === 401) return { ok: false, message: 'You\'ve been signed out. Please sign in again.' };
         var message = res.status && res.data && (res.data.message || res.data.error);
         return { ok: false, message: message || failed };
     };

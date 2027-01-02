@@ -58,7 +58,7 @@ function _handleSessionExpired() {
     if (_sessionExpiredHandled) return;
     if (window.location.pathname === '/login') return;
     _sessionExpiredHandled = true;
-    flashToast('Your session has expired. Please sign in again.', 'warning');
+    flashToast('You\'ve been signed out. Please sign in again.', 'warning');
     window.location.href = '/login';
 }
 

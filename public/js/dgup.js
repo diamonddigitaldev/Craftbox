@@ -167,7 +167,7 @@ async function _dgupAttempt(dgupBase, file, csrf, onProgress, signal, fields) {
                 return { restart: true }; // session gone — start over, don't retry into the void
             }
             if (res.status === 401) {
-                return { ok: false, status: 401, data: { error: 'Your session has expired. Please sign in again.' } };
+                return { ok: false, status: 401, data: { error: 'You\'ve been signed out. Please sign in again.' } };
             }
             var retryable = res.failed
                 || res.status >= 500
