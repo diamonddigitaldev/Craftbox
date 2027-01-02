@@ -353,6 +353,31 @@ test('when one part fails after the backup, the server starts again and the back
     assert.equal(backupsOf(id), 1);
 });
 
+test('a save behind a backup says which page asked for it', async () => {
+    const { getEvents } = require('../../src/utils/eventLogger');
+    const send = (id, headers, body) => savedBehindBackup(id, () => fetch(`${base}/api/v1/servers/${id}/edit`, {
+        method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ ...settings, ...body, backup: true })
+    }));
+    const origins = async (id) => (await getEvents(id, { types: ['action'] })).map((e) => [e.message.split(':')[0], e.origin]);
+
+    const id = await addServer();
+    let report = await send(id, { 'X-Client-Id': 'tab-1' }, { seed: 'one' });
+    assert.deepEqual([report.status, report.error.origin], ['complete', 'tab-1']);
+    assert.deepEqual(await origins(id), [['Pre-edit backup created', 'tab-1']]);
+
+    const broken = await addServer();
+    fs.mkdirSync(iconOf(broken)); // so the icon can't be written
+    report = await send(broken, { 'X-Client-Id': 'tab-2' }, { icon: 'default' });
+    assert.deepEqual([report.status, report.origin], ['failed', 'tab-2']);
+    assert.deepEqual(await origins(broken), [['Save failed', 'tab-2'], ['Pre-edit backup created', 'tab-2']]);
+
+    // Nothing is added for a client that doesn't send one
+    const plain = await addServer();
+    report = await send(plain, {}, { seed: 'two' });
+    assert.ok(!('origin' in report.error));
+    assert.deepEqual(await origins(plain), [['Pre-edit backup created', undefined]]);
+});
+
 test('a switch changed during the backup isn\'t put back by the save', async () => {
     const id = await addServer({ autoRestart: false, advertisedIp: null });
     const done = savedBehindBackup(id, async () => {

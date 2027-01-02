@@ -36,7 +36,7 @@ const { sendTooLarge } = require('../../middleware/fileSaveBody');
 const { syncServerConfig } = require('../../mc/syncServerConfig');
 const { STATES } = require('../../mc/stateMachine');
 const { isPathInside, leadsInside, isEntryInside, isPlainName } = require('../../utils/pathSafety');
-const { notifyDashboard, notifyContentChanged } = require('../../utils/liveUpdates');
+const { notifyDashboard, notifyContentChanged, originOf } = require('../../utils/liveUpdates');
 const { normalizeGroupName, getGroupColor, getStoredGroupColor, setGroupColor, pruneGroupMetaIfEmpty, GROUP_NAME_ERROR, GROUP_COLOR_REGEX } = require('../../utils/serverGroups');
 const { MC_VERSION_RE, isReleaseVersion } = require('../../utils/mcVersion');
 const { pickLatestBuild, compareBuilds } = require('../../mc/serverTypes/_channels');
@@ -186,6 +186,9 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
     const id = server.id;
     const serverManager = req.app.get('serverManager');
     const initiatedBy = req.user.username;
+    // So the page that asked can tell this save from someone else's
+    const origin = originOf(req);
+    const from = origin ? { origin } : {};
     const { planBackup, runBackupJob, tryAcquireBackupLock, releaseBackupLock, formatSize } = require('../../mc/BackupManager');
 
     if (serverManager.getState(server) === STATES.PROVISIONING) {
@@ -216,7 +219,7 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
             let result;
             try {
                 const backup = await runBackupJob(id, label, 'manual');
-                logEvent(id, 'action', `${label} created`, { initiatedBy }).catch(() => {});
+                logEvent(id, 'action', `${label} created`, { initiatedBy, ...from }).catch(() => {});
                 serverManager.broadcastOperation(id, 'backup', 'complete', {
                     backup: { ...backup, sizeFormatted: formatSize(backup.size) }
                 });
@@ -227,14 +230,14 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
                 // The backup or the change itself failed (a failed jar download rolls
                 // itself back) — put the server back as we found it.
                 log('error', `${operation} with restore point failed for ${id}: ${err.message}`);
-                logEvent(id, 'action', `Save failed: ${err.message}`, { initiatedBy }).catch(() => {});
+                logEvent(id, 'action', `Save failed: ${err.message}`, { initiatedBy, ...from }).catch(() => {});
                 try {
                     await serverManager.setOperationalState(id, STATES.STOPPED);
                     if (wasRunning) await serverManager.startServer(id, { initiatedBy });
                 } catch (restoreErr) {
                     log('error', `Failed to restore run state for ${id}: ${restoreErr.message}`);
                 }
-                serverManager.broadcastOperation(id, operation, 'failed', err.message);
+                serverManager.broadcastOperation(id, operation, 'failed', err.message, origin ? from : undefined);
                 return;
             }
 
@@ -254,7 +257,8 @@ async function runWithRestorePoint({ req, res, server, label, operation, apply, 
             serverManager.broadcastOperation(id, operation, 'complete', {
                 ...result,
                 restarted: wasRunning && !warning,
-                warning
+                warning,
+                ...from
             });
         })();
     } catch (err) {

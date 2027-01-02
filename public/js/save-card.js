@@ -461,7 +461,7 @@ var saveCard = (function () {
         var before = await saveEvents(serverId);
         if (!before) return { ok: false, message: failed };
         // Before the request, as a small server can be finished before it returns
-        var done = awaitSave(serverId, upload);
+        var done = awaitSave(serverId);
         var res = await answerToBackup(serverId, done, send(upload && upload.options), upload);
         var result = api.result(res, failed);
         if (!result.ok) {
@@ -509,14 +509,19 @@ var saveCard = (function () {
         return upload;
     }
 
-    // A save that ends while this one is still uploading is someone else's
-    function awaitSave(serverId, upload) {
+    // The panel sends back the id this page sent with its save. Any other save or
+    // backup may be someone else's, and says nothing about this one.
+    function isOurs(from) {
+        return !!from && from.origin === window.CRAFTBOX_CLIENT_ID;
+    }
+
+    function awaitSave(serverId) {
         var next;
         async function own() {
             do {
                 next = awaitOperation(serverId, 'settings-save');
                 var msg = await next;
-            } while (upload && !upload.done);
+            } while (!isOurs(msg.payload));
             return msg;
         }
         var done = own();
@@ -630,7 +635,7 @@ var saveCard = (function () {
     async function saveEvents(serverId) {
         var res = await ask('/api/v1/servers/' + serverId + '/events?types=action&limit=200');
         return res.ok && res.data ? res.data.events.filter(function (e) {
-            return /^(Save failed: |Pre-.* backup created$)/.test(e.message);
+            return isOurs(e) && /^(Save failed: |Pre-.* backup created$)/.test(e.message);
         }) : null;
     }
 

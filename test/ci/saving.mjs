@@ -291,9 +291,10 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             { how: 'a phone that slept while the server was saved', state: 'running', gap: 600_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a phone that slept before the answer', post: 'late', state: 'running', gap: 600_000, done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a phone whose save was cut off as it slept', post: 'cut', state: 'running', gap: 600_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
-            { how: 'a phone that slept after a long silence', state: 'running', gap: 600_000, after: 165_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a phone that slept after a long silence', state: 'running', gap: 600_000, after: 156_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a clock that was put back', get: 'never', gap: -3_600_000, says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
             { how: 'a proxy that gave up', post: 'proxy', state: 'running', event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a save that never got there, as someone else made one', post: 'cut', state: 'running', theirs: true, event: 'Pre-properties backup created', done: { status: 'complete', payload: { restarted: true } }, says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
             { how: 'a save that never got there', post: 'cut', state: 'running', says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
             { how: 'events that only come the second time', state: 'running', eventsCut: true, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a missed failure', state: 'running', event: 'Save failed: disk full', says: 'Save failed: disk full', shown: true },
@@ -309,6 +310,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             await page.click('#saveBackup');
             await page.eval(`(() => {
                 const e = ${JSON.stringify(ending)};
+                const origin = e.theirs ? 'theirs' : CRAFTBOX_CLIENT_ID;
                 const never = new Promise(() => {});
                 const later = window.setTimeout;
                 window.setTimeout = (go, ms, ...rest) => later(go, ms / 50, ...rest);
@@ -327,7 +329,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                         // Time for a few looks at the server before it answers
                         if (e.post === 'late') await new Promise((go) => later(go, 500));
                         if (e.done) later(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
-                            detail: { serverId: '${id}', operation: 'settings-save', ...e.done } })), 20);
+                            detail: { serverId: '${id}', operation: 'settings-save', ...e.done, payload: { ...e.done.payload, origin } } })), 20);
                         if (e.post === 'proxy') return { ok: false, status: 504, data: null };
                         if (e.post === 'cut') return { ok: false, status: 0, data: { error: 'network_error' } };
                         return e.post === 'never' ? never : { ok: true, status: 202, data: {} };
@@ -343,7 +345,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                         e.eventsCut = false;
                         return { ok: false, status: 0, data: { error: 'network_error' } };
                     }
-                    if (path.includes('/events')) return { ok: true, status: 200, data: { events: sent && e.event ? [{ id: 'new', message: e.event }] : [] } };
+                    if (path.includes('/events')) return { ok: true, status: 200, data: { events: sent && e.event ? [{ id: 'new', message: e.event, origin }] : [] } };
                     return { ok: true, status: 200, data: { server: { state: e.slow && asked++ < 2 ? 'starting' : e.state } } };
                 };
             })()`);
@@ -538,7 +540,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
     await run.step('waits for a slow icon upload, and calls off one that stops', async () => {
         for (const { how, upload, says, titles, shown = false, calledOff = false } of [
             { how: 'a slow upload', says: 'Backup created and icon saved.', titles: ['Uploading icon…', 'Creating backup…'], upload: `
-                for (let sent = 0; sent < 20; sent++) { options.onProgress(sent, 20); await wait(60_000); if (sent === 5) end('failed', 'from another save'); }
+                for (let sent = 0; sent < 20; sent++) { options.onProgress(sent, 20); await wait(60_000); if (sent === 5) end('failed', 'from another save', 'theirs'); }
                 options.onProgress(20, 20);
                 await wait(60_000);
                 later(() => end('complete'), 20);
@@ -580,8 +582,8 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 window.said = [];
                 const show = window.showToast;
                 window.showToast = (message, type) => { said.push(message); show(message, type); };
-                const end = (status, error) => document.dispatchEvent(new CustomEvent('craftbox:operation', {
-                    detail: { serverId: '${id}', operation: 'settings-save', status, error, payload: {} } }));
+                const end = (status, error, origin = CRAFTBOX_CLIENT_ID) => document.dispatchEvent(new CustomEvent('craftbox:operation', {
+                    detail: { serverId: '${id}', operation: 'settings-save', status, error, payload: { origin } } }));
                 window.uploadFile = async (path, file, options) => {
                     options.signal.addEventListener('abort', () => { window.calledOff = true; });
                     ${upload}
@@ -782,7 +784,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                     window.apiFetch = ((real) => async (path, options) => {
                         if (options?.method !== 'POST') return path.includes('/events') ? { ok: true, data: { events: [] } } : { ok: true, data: { server: { state: 'running' } } };
                         setTimeout(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
-                            detail: { serverId: '${id}', operation: 'settings-save', status: 'complete', payload: { restarted: true } } })), 20);
+                            detail: { serverId: '${id}', operation: 'settings-save', status: 'complete', payload: { restarted: true, origin: CRAFTBOX_CLIENT_ID } } })), 20);
                         window.apiFetch = real;
                         return { ok: true, status: 202, data: {} };
                     })(window.apiFetch);

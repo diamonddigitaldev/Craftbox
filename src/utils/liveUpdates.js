@@ -34,4 +34,4 @@ function originOf(req) {
     return String(req.get('x-client-id') || '').slice(0, 64) || null;
 }
 
-module.exports = { notifyDashboard, notifyContentChanged };
+module.exports = { notifyDashboard, notifyContentChanged, originOf };
