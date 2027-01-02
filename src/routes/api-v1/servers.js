@@ -2383,9 +2383,25 @@ async function readIconChange(req) {
     return icon;
 }
 
-// What /edit can save besides the settings, as the routes of their own do
-const EDIT_SWITCHES = ['autoRestart', 'autoStart', 'statusPagePublic'];
-const EDIT_EXTRAS = [...EDIT_SWITCHES, 'advertisedIp'];
+// What /edit can also save, in `extras`: an object, or JSON text beside a file.
+// A server's record has these too, so at the top of the body they're ignored, as
+// they always were. Someone may be sending a whole record back.
+const EXTRA_SWITCHES = ['autoRestart', 'autoStart', 'statusPagePublic'];
+function readExtras(sent) {
+    if (sent === undefined) return {};
+    if (typeof sent === 'string') {
+        try { sent = JSON.parse(sent); } catch { sent = null; }
+    }
+    if (!sent || typeof sent !== 'object' || Array.isArray(sent)) throw httpError(400, 'extras must be an object.');
+    const extras = {};
+    for (const key of EXTRA_SWITCHES) {
+        if (sent[key] === undefined) continue;
+        if (![true, false, 'true', 'false'].includes(sent[key])) throw httpError(400, `${key} must be true or false.`);
+        extras[key] = String(sent[key]) === 'true';
+    }
+    if (sent.advertisedIp !== undefined) extras.advertisedIp = String(sent.advertisedIp || '').trim() || null;
+    return extras;
+}
 
 // Shared by the plain route and the chunked upload's complete step, as the icon
 // route's handler is.
@@ -2403,12 +2419,12 @@ const editServerHandler = async (req, res) => {
 
     const { name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, group, motd } = req.body;
 
-    const sent = (key) => req.body[key] !== undefined;
-    const badSwitch = EDIT_SWITCHES.find((key) => sent(key) && ![true, false, 'true', 'false'].includes(req.body[key]));
-    if (badSwitch) return res.status(400).json({ error: `${badSwitch} must be true or false.` });
-    const extras = {};
-    for (const key of EDIT_SWITCHES) if (sent(key)) extras[key] = String(req.body[key]) === 'true';
-    if (sent('advertisedIp')) extras.advertisedIp = String(req.body.advertisedIp || '').trim() || null;
+    let extras;
+    try {
+        extras = readExtras(req.body.extras);
+    } catch (err) {
+        return res.status(err.status).json({ error: err.message });
+    }
 
     // Everything above has been checked by the time this runs. The rest is saved
     // with the settings, so one backup and one restart cover them all.
@@ -2460,7 +2476,8 @@ const editServerHandler = async (req, res) => {
     };
 
     // All of them can be sent without the settings
-    if ((icon || ['motd', ...EDIT_EXTRAS].some(sent)) && !['name', 'port', 'memory', 'javaArgs', 'gamemode', 'difficulty', 'levelType', 'seed',
+    const sent = (key) => req.body[key] !== undefined;
+    if ((icon || sent('motd') || sent('extras')) && !['name', 'port', 'memory', 'javaArgs', 'gamemode', 'difficulty', 'levelType', 'seed',
         'version', 'customJarUrl', 'group'].some(sent)) {
         return saveEdit(async () => ({ versionChanged: false, jarChanged: false }), []);
     }
@@ -2602,7 +2619,7 @@ const editServerHandler = async (req, res) => {
             server.lastStarted = current.lastStarted;
             server.lastStopped = current.lastStopped;
             // These have routes of their own, which can be used during a backup
-            for (const key of [...EDIT_EXTRAS, 'backupSchedule']) {
+            for (const key of [...EXTRA_SWITCHES, 'advertisedIp', 'backupSchedule']) {
                 server[key] = current[key];
             }
         }
@@ -2656,7 +2673,7 @@ const editServerHandler = async (req, res) => {
     return saveEdit(applyEdit, warnings);
 };
 
-// POST /servers/:id/edit — Edit server settings (name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, motd, icon, autoRestart, autoStart, statusPagePublic, advertisedIp)
+// POST /servers/:id/edit — Edit server settings (name, port, memory, javaArgs, gamemode, difficulty, seed, version, customJarUrl, motd, icon, extras)
 router.post('/servers/:id/edit', multerShim(iconUpload.single('icon')), editServerHandler);
 
 // POST /servers/:id/edit/upload/{init,chunk,complete,cancel} — the same, with a large icon sent in chunks

@@ -324,7 +324,7 @@ function createDgupRouter(spec, handler) {
             size = (await fs.promises.stat(session.partPath)).size;
         } catch {
             destroySession(key, session);
-            return jsonError(res, 500, 'Upload data is missing.');
+            return jsonError(res, 500, 'Upload data is missing.', 'retry');
         }
         if (size !== session.totalSize) {
             destroySession(key, session);

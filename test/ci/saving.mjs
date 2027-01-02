@@ -772,7 +772,9 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await watchSaves();
         await page.type('#seed', 'all at once');
         await page.type('#motd-input', 'All at once');
-        await page.click('#icon-delete-btn');
+        await page.type('#advertisedIp', 'all.example.com');
+        await pickIcon('wide.png', 'image/png', png(300, 120));
+        await iconBecomes(`src.startsWith('data:')`, 'the picked icon');
         await cardComes();
         await page.click('#saveBackup');
         await page.click('#save-card-save');
@@ -780,7 +782,9 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await assertSavedTo('edit');
         await assertToasts('Backup created and settings saved.');
         assert((await listBackups()).length === before + 5, `${(await listBackups()).length - before} backups, not 5`);
-        assert((await getServer()).seed === 'all at once' && await property('motd') === 'All at once' && await savedIcon() === null,
+        const all = await getServer();
+        assert(all.seed === 'all at once' && all.advertisedIp === 'all.example.com' && await property('motd') === 'All at once'
+            && JSON.stringify(pngSize(await savedIcon())) === JSON.stringify({ width: 64, height: 64 }),
             'not everything was saved behind the backup');
 
         // Refused, all of it stays on the card
@@ -796,7 +800,6 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await page.click('#save-card-cancel');
         await cardGoes();
         await watchSaves();
-        // No icon, which the panel answers with a 404
         page.takeProblems();
 
         // Also when the file has no line for it yet

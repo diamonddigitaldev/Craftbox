@@ -61,13 +61,19 @@ function _busyButton(form, label) {
     };
     // Everything goes in one request, so that the backup comes before all of it
     saveCard.saveBehindBackup = async function (parts) {
-        var body = Object.assign.apply(null, [{ backup: true }].concat(parts.map(function (part) { return part.values(); })));
+        var body = { backup: true };
+        parts.forEach(function (part) {
+            var values = part.values();
+            if (values.extras) values.extras = Object.assign({}, body.extras, values.extras);
+            Object.assign(body, values);
+        });
         var what = parts.length === 1 && parts[0].what || 'settings';
         var result = await saveCard.saveWithBackup(serverId, function () {
             var icon = body.icon;
             if (!(icon instanceof File)) return apiFetch(url, { method: 'POST', body: body });
             var rest = Object.assign({}, body);
             delete rest.icon;
+            if (rest.extras) rest.extras = JSON.stringify(rest.extras);
             return uploadFile(url, icon, { fieldName: 'icon', fields: rest });
         }, what, 'Failed to save ' + what + '.');
         if (result.ok && body.name) showSaved(body);
@@ -134,7 +140,7 @@ function _busyButton(form, label) {
     var part = {
         fields: [input],
         trims: true,
-        values: function () { return { advertisedIp: input.value.trim() }; },
+        values: function () { return { extras: { advertisedIp: input.value.trim() } }; },
         save: async function () {
             var value = input.value.trim();
             part.saved = value ? 'Advertised IP saved.' : 'Advertised IP cleared.';
@@ -155,7 +161,7 @@ function _busyButton(form, label) {
         var label = el.dataset.label;
         var part = {
             fields: [el],
-            values: function () { return { [el.id]: el.checked }; },
+            values: function () { return { extras: { [el.id]: el.checked } }; },
             save: async function () {
                 part.saved = label.charAt(0).toUpperCase() + label.slice(1) + ' ' + (el.checked ? 'enabled.' : 'disabled.');
                 return saveCard.result(await apiFetch('/api/v1/servers/' + el.dataset.serverId + '/' + el.dataset.endpoint, {
@@ -489,18 +495,23 @@ function describeContentUpdate(update, label, version) {
         var bad = function () { showError('Not a valid image.'); };
         var reader = new FileReader();
         reader.onerror = bad;
+        // Its own copy, as the file may change or go before it's saved
+        var copy;
         reader.onload = function () {
             var img = new Image();
             img.onerror = bad;
             img.onload = function () {
                 // Another one may have been picked meanwhile
                 if (key !== 'picked-' + picks) return;
-                picked[key] = { file: file, src: reader.result };
+                picked[key] = { file: copy, src: reader.result };
                 choose(key);
             };
             img.src = reader.result;
         };
-        reader.readAsDataURL(file);
+        file.arrayBuffer().then(function (bytes) {
+            copy = new File([bytes], file.name, { type: file.type });
+            reader.readAsDataURL(copy);
+        }, bad);
     }
 
     dropArea.addEventListener('click', function () {

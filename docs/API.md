@@ -156,7 +156,7 @@ The [WebSocket](#websocket-protocol) is the live feed, but it does not accept be
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/servers/:id/edit` | Edit config. Body: `{name, port, memory, javaArgs?, gamemode?, difficulty?, levelType?, seed?, group?, version?, customJarUrl?, motd?, icon?, autoRestart?, autoStart?, statusPagePublic?, advertisedIp?, backup?}`. The six before `backup` can be sent without the rest: see [Everything on Settings in one request](#everything-on-settings-in-one-request). Version changes must be upgrades (release versions compare numerically; snapshot/pre-release versions compare by the provider's chronological ordering) and require the server stopped (`409` otherwise); may download a new jar. Returns `{"success": true, "server": {...}, "versionChanged": bool, "jarChanged": bool, "warnings": [...]}` (see [Shared ports](#shared-ports)). With `backup: true` it returns `202` instead: see [Restore-point backups](#restore-point-backups) |
+| POST | `/servers/:id/edit` | Edit config. Body: `{name, port, memory, javaArgs?, gamemode?, difficulty?, levelType?, seed?, group?, version?, customJarUrl?, motd?, icon?, extras?, backup?}`. `motd`, `icon` and `extras` can be sent without the rest: see [Everything on Settings in one request](#everything-on-settings-in-one-request). Version changes must be upgrades (release versions compare numerically; snapshot/pre-release versions compare by the provider's chronological ordering) and require the server stopped (`409` otherwise); may download a new jar. Returns `{"success": true, "server": {...}, "versionChanged": bool, "jarChanged": bool, "warnings": [...]}` (see [Shared ports](#shared-ports)). With `backup: true` it returns `202` instead: see [Restore-point backups](#restore-point-backups) |
 | POST | `/servers/:id/group` | Assign the dashboard group. Body: `{group}` (empty/null to ungroup). Returns `{"group": ..., "color": ...}` — `color` is the group's folder color (null when ungrouped) |
 | POST | `/servers/:id/autorestart` | Body: `{enabled: bool}`. Returns `{"autoRestart": bool}` |
 | POST | `/servers/:id/autostart` | Body: `{enabled: bool}`. Returns `{"autoStart": bool}` |
@@ -219,7 +219,7 @@ Paths are relative to the server directory and are resolved against it with syml
 
 ### Restore-point backups
 
-`POST /edit` and `POST /properties` accept `backup: true`. The backup is taken **before** the change is applied, so restoring it undoes the change completely — a backup taken afterwards captures the new configuration and cannot roll it back. The endpoint then:
+`POST /edit` and `POST /properties` accept `backup: true`. The backup is taken **before** the change is applied, so restoring it undoes the change, all but auto-start, which a restore leaves as it is. A backup taken afterwards holds the new configuration and can't undo it. The endpoint then:
 
 1. stops the server if it is running (a live world cannot be zipped consistently),
 2. takes the backup (state `backing_up`, named `Pre-edit backup` / `Pre-properties backup`),
@@ -236,10 +236,9 @@ The response is `202 {"success": true, "status": "started"}` instead of the endp
 
 - `motd` is the same as for `POST /motd`.
 - `icon` is `"default"` or `"none"`, or a PNG sent as the multipart file field `icon` with the other fields as text, max 20 MB. Also accepts [chunked uploads](#chunked-uploads-dgup) at `/servers/:id/edit/upload/*`, with the other fields in the `complete` body.
-- `autoRestart`, `autoStart` and `statusPagePublic` take `true` or `false` (boolean or string). Anything else is `400`.
-- `advertisedIp` is the address shown on the status page. Empty or `null` clears it.
+- `extras` is `{autoRestart?, autoStart?, statusPagePublic?, advertisedIp?}`, as an object, or as JSON text beside an uploaded icon. The first three take `true` or `false` (boolean or string), and anything else is `400`. `advertisedIp` is the address shown on the status page: empty or `null` clears it. Outside `extras` these four are ignored, so a server's whole record can still be sent back without changing them.
 
-They're saved in order: the settings, the switches and the address, the MOTD, then the icon. If one fails, those before it stay saved and those after it aren't. With `backup: true`, the backup is kept, and restoring it undoes them.
+They're saved in order: the settings, the extras, the MOTD, then the icon. If one fails, those before it stay saved and those after it aren't. With `backup: true`, the backup is kept, and restoring it undoes them, all but auto-start.
 
 ### Icon
 

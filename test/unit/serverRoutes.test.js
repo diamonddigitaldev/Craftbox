@@ -210,12 +210,13 @@ test('settings, MOTD and icon are saved with one backup and one restart', async 
         order.push(`start: ${/^motd=(.*)$/m.exec(propertiesOf(id))[1]}, ${fs.existsSync(iconOf(id))}`);
     });
     const form = new FormData();
-    for (const [key, value] of Object.entries({ ...settings, seed: 'new', motd: 'Líne', backup: true })) form.append(key, value);
+    for (const [key, value] of Object.entries({ ...settings, seed: 'new', motd: 'Líne', extras: JSON.stringify({ autoRestart: true }), backup: true })) form.append(key, value);
     form.append('icon', new Blob([await picture(300, 120)], { type: 'image/png' }), 'wide.png');
     const report = await savedBehindBackup(id, () => fetch(`${base}/api/v1/servers/${id}/edit`, { method: 'POST', body: form }));
     assert.equal(report.status, 'complete');
     assert.deepEqual(order, ['stop: motd=hello', 'start: L\\u00edne, true']);
-    assert.equal((await db.serversDb.get(`server_${id}`)).seed, 'new');
+    const saved = await db.serversDb.get(`server_${id}`);
+    assert.deepEqual([saved.seed, saved.autoRestart], ['new', true]);
     const { width, height } = await sharp(fs.readFileSync(iconOf(id))).metadata();
     assert.deepEqual([width, height], [64, 64]);
     assert.equal(backupsOf(id), 1);
@@ -250,7 +251,7 @@ test('a backup made for the switches holds what they were before', async () => {
         const s = await db.serversDb.get(`server_${id}`);
         return [s.autoRestart, s.autoStart, s.statusPagePublic, s.advertisedIp, s.memory];
     };
-    const report = await savedBehindBackup(id, () => edit({ autoRestart: true, autoStart: 'true', statusPagePublic: 'false', advertisedIp: ' new.example.com ', backup: true }));
+    const report = await savedBehindBackup(id, () => edit({ extras: { autoRestart: true, autoStart: 'true', statusPagePublic: 'false', advertisedIp: ' new.example.com ' }, backup: true }));
     assert.equal(report.status, 'complete');
     assert.deepEqual(await values(), [true, true, false, 'new.example.com', 2048]);
     const [backup] = await listBackups(id);
@@ -259,14 +260,37 @@ test('a backup made for the switches holds what they were before', async () => {
     assert.deepEqual(await values(), [false, true, true, 'old.example.com', 2048]);
 
     // Without a backup, and with a value that isn't one
-    const res = await edit({ autoRestart: true, advertisedIp: null });
+    const res = await edit({ extras: { autoRestart: true, advertisedIp: null } });
     assert.equal(res.status, 200);
     assert.equal((await res.json()).server.autoRestart, true);
     assert.deepEqual(await values(), [true, true, true, null, 2048]);
-    const wrong = await edit({ autoRestart: 'yes', backup: true });
-    assert.equal(wrong.status, 400);
-    assert.equal((await wrong.json()).error, 'autoRestart must be true or false.');
+    for (const [extras, error] of [[{ autoRestart: 'yes' }, 'autoRestart must be true or false.'], ['not json', 'extras must be an object.'], [[], 'extras must be an object.']]) {
+        const wrong = await edit({ extras, backup: true });
+        assert.equal(wrong.status, 400);
+        assert.equal((await wrong.json()).error, error);
+    }
     assert.equal(backupsOf(id), 1);
+});
+
+test('an address set after a backup goes when the backup is restored', async () => {
+    const { createBackup, restoreBackup } = require('../../src/mc/BackupManager');
+    const id = await addServer();
+    const backup = await createBackup(id, 'Before', 'manual');
+    assert.equal((await post(`/api/v1/servers/${id}/advertisedip`, { value: 'first.example.com' })).status, 200);
+    await restoreBackup(id, backup.id);
+    assert.equal((await db.serversDb.get(`server_${id}`)).advertisedIp, null);
+});
+
+test('a whole record sent back to /edit leaves the switches and address alone', async () => {
+    const old = { autoRestart: false, autoStart: false, statusPagePublic: true, advertisedIp: 'old.example.com' };
+    const now = { autoRestart: true, autoStart: true, statusPagePublic: false, advertisedIp: 'new.example.com' };
+    const id = await addServer(now);
+    const record = await db.serversDb.get(`server_${id}`);
+    const res = await post(`/api/v1/servers/${id}/edit`, { ...record, ...old, autoRestart: null, memory: 4096 });
+    assert.equal(res.status, 200);
+    const saved = await db.serversDb.get(`server_${id}`);
+    assert.equal(saved.memory, 4096);
+    for (const key of Object.keys(now)) assert.equal(saved[key], now[key], key);
 });
 
 test('a wrong icon or setting is refused before anything is stopped or saved', async (t) => {
