@@ -46,6 +46,7 @@ var saveCard = (function () {
     var restarted = null;  // the server a backup has just stopped and started
     var covered = null;    // what was made inert, while the overlay is over the page
     var phase = '';
+    var leaving = null;    // the timer, while the card says "Saved!" before it goes
     var room = 0;          // the height kept for the card, at the width in roomFor
     var roomFor = 0;
 
@@ -96,8 +97,8 @@ var saveCard = (function () {
         var changed = parts.filter(partChanged);
         var missing = changed.flatMap(function (part) { return activeFields(part).filter(isMissing); });
         incomplete = missing.length > 0;
-        saveBtn.disabled = saving || incomplete;
         show(changed.length > 0);
+        saveBtn.disabled = saving || incomplete || !!leaving;
 
         // Nothing else says why Save is off when the field is in a closed section
         var unseen = missing.find(function (field) { return field.closest('.collapse:not(.show)'); });
@@ -117,16 +118,37 @@ var saveCard = (function () {
     function show(on) {
         if (on === visible) return;
         visible = on;
-        card.classList.toggle('show', on);
-        document.documentElement.classList.toggle('has-save-card', on);
         // Filling this is what's read out, once, each time the card appears
         status.textContent = on ? UNSAVED : '';
-        room = 0;
+        if (!on && backupCheck) backupCheck.checked = false;
         if (on) {
-            keepHeight();
-            uncoverField();
+            clearTimeout(leaving);
+            leaving = null;
+            // It may still say "Saved!"
+            setSaving(saving);
         }
-        else if (backupCheck) backupCheck.checked = false;
+        // It stays until the save has ended, even if nothing is left to save
+        if (on || !(saving || leaving)) toggleCard(on);
+    }
+
+    function toggleCard(on) {
+        if (!card.classList.contains('show')) room = 0;
+        card.classList.toggle('show', on);
+        document.documentElement.classList.toggle('has-save-card', on);
+        if (!on) return;
+        keepHeight();
+        uncoverField();
+    }
+
+    // The button says so for a moment, and then the card goes. Anything changed
+    // meanwhile brings Save back. Not read out, as the toast is.
+    function showSaved() {
+        saveBtn.innerHTML = '<span class="material-icons-outlined" style="font-size: 1.25rem;" aria-hidden="true">check</span><span class="icon-label">Saved!</span>';
+        leaving = setTimeout(function () {
+            leaving = null;
+            toggleCard(false);
+            finish();
+        }, 500);
     }
 
     // The card can come up over the field being changed. A tall one, such as
@@ -174,7 +196,7 @@ var saveCard = (function () {
     // Once a field is left, as clearing one to type it again can match what's saved
     function left() {
         check();
-        if (!visible && !saving) finish();
+        if (!visible && !saving && !leaving) finish();
     }
     document.addEventListener('change', left);
     // No change event comes from a field left as it was when it was entered
@@ -228,11 +250,15 @@ var saveCard = (function () {
 
     function setSaving(on) {
         saving = on;
+        setLocked(on);
+        if (on) saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> <span class="icon-label">Saving…</span>';
+        else saveBtn.innerHTML = SAVE_HTML;
+    }
+
+    function setLocked(on) {
         saveBtn.disabled = on || incomplete;
         cancelBtn.disabled = on;
         if (backupCheck) backupCheck.disabled = on;
-        if (on) saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> <span class="icon-label">Saving…</span>';
-        else saveBtn.innerHTML = SAVE_HTML;
     }
 
     // ── The overlay, for a save with a backup ──
@@ -352,12 +378,17 @@ var saveCard = (function () {
             });
         }
         uncover();
-        check();
-        setSaving(false);
-
-        showResults(results);
         var allSaved = !stopped && results.every(function (r) { return r.ok; });
         owed = owed.concat(results.filter(function (r) { return r.ok; }));
+        setSaving(false);
+        if (allSaved && !parts.some(partChanged)) {
+            setLocked(true);
+            showSaved();
+        }
+        check();
+        if (!visible && !leaving) toggleCard(false);
+
+        showResults(results);
         // What failed may have been put back while it saved
         if (!allSaved && visible) {
             if (document.activeElement === document.body) saveBtn.focus();
@@ -365,7 +396,7 @@ var saveCard = (function () {
         }
         returnFocus();
         // More may have been typed while it saved, or be about to be
-        if (!visible && (allSaved || !isTracked(document.activeElement))) finish();
+        if (!visible && !leaving && (allSaved || !isTracked(document.activeElement))) finish();
     }
 
     // Once nothing is left to save, for everything saved since the last time

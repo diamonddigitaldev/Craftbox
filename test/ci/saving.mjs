@@ -656,6 +656,88 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await assertClean('Settings after ticking the backup');
     });
 
+    await run.step('says "Saved!" for a moment before the save card goes', async () => {
+        await seedFile('before\n');
+        // What the button says, from the press until the card starts to leave
+        const watchButton = () => page.eval(`(() => {
+            const card = document.getElementById('save-card');
+            const button = document.getElementById('save-card-save');
+            window.button = [];
+            window.gone = 0;
+            const look = () => {
+                if (!card.classList.contains('show')) { gone ||= performance.now(); return; }
+                const says = button.querySelector('.icon-label')?.textContent + (button.disabled ? ', off' : '');
+                if (button.disabled && window.button.at(-1)?.says !== says) window.button.push({ says, at: performance.now() });
+            };
+            new MutationObserver(look).observe(card, { subtree: true, childList: true, attributes: true });
+        })()`);
+        const watched = () => page.eval(`({ says: button.map((b) => b.says).join(' | '), stayed: gone && gone - button.at(-1).at,
+            read: document.getElementById('save-card-status').textContent })`);
+        const savedShows = () => page.waitFor(`button.at(-1)?.says === 'Saved!, off'`, { what: '"Saved!"' });
+        try {
+            for (const [path, field, backup, reducedMotion] of [[`/servers/${id}/edit`, '#advertisedIp'], [`/servers/${id}/edit`, '#advertisedIp', true],
+                [`/servers/${id}/edit`, '#advertisedIp', false, true], [`/servers/${id}/properties`, '[name="max-players"]'],
+                [`/servers/${id}/properties`, '[name="max-players"]', true], [`/servers/${id}/backups`, '#retentionCount'], [editor, '#file-editor']]) {
+                const how = `${path}${backup ? ' with a backup' : ''}${reducedMotion ? ' with animations off' : ''}`;
+                await page.emulate({ reducedMotion });
+                await page.goto(path);
+                await page.type(field, String((Number(await value(field)) || 10) + 1));
+                await cardComes();
+                if (backup) await page.click('#saveBackup');
+                await watchButton();
+                await page.click('#save-card-save');
+                await savedShows();
+                // It's all saved by now, so nothing asks before leaving
+                assert(await page.eval(`window.dispatchEvent(new Event('beforeunload', { cancelable: true })) && !saveCard.hasChanges()`), `${how}: it still asks`);
+                await cardGoes();
+                const { says, stayed, read } = await watched();
+                assert(says === 'Saving…, off | Saved!, off', `${how}: ${says}`);
+                assert(stayed > 450 && stayed < 2000, `${how}: "Saved!" stayed for ${stayed} ms`);
+                // The toast is read out, and nothing else
+                assert(read === '' && (await takeToasts()).length === 1, `${how}: read out twice`);
+                await assertClean(how);
+            }
+            await page.emulate();
+
+            // A change made meanwhile brings Save back, and it can be saved too
+            await page.goto(`/servers/${id}/edit`);
+            await page.eval('window.offers = []; window.offerRestart = () => { offers.push(document.getElementById("save-card").classList.contains("show")); }');
+            await openAdvanced();
+            await page.type('#seed', 'first');
+            await cardComes();
+            await watchButton();
+            await page.click('#save-card-save');
+            await savedShows();
+            await page.type('#seed', 'second');
+            await sleep(900);
+            assert(await isShown() && await page.eval(`gone === 0 && offers.length === 0 && saveCard.hasChanges()
+                && document.querySelector('#save-card-save .icon-label').textContent === 'Save' && !document.getElementById('save-card-save').disabled
+                && !document.getElementById('save-card-cancel').disabled && !document.getElementById('saveBackup').disabled`), 'the card went, or stayed on "Saved!", after a new change');
+            await page.click('#save-card-save');
+            await cardGoes();
+            assert((await getServer()).seed === 'second', 'the change made meanwhile was lost');
+            // The restart waits until the card has gone
+            assert(await page.eval('offers.join()') === 'false', `restarts offered: ${await page.eval('offers.join()')}`);
+            await takeToasts();
+
+            await watchSaves('edit');
+            await page.type('#seed', 'refused');
+            await cardComes();
+            await watchButton();
+            await page.click('#save-card-save');
+            await page.waitFor(`document.querySelector('.toast.text-bg-danger')`, { what: 'the failure' });
+            await sleep(700);
+            const { says } = await watched();
+            assert(says === 'Saving…, off' && await isShown(), `after a failed save: ${says}`);
+            await takeToasts();
+            await page.click('#save-card-cancel');
+            await cardGoes();
+        } finally {
+            await page.emulate();
+        }
+        await assertClean('Settings after "Saved!"');
+    });
+
     await run.step('offers a restart only for what a running server reads when it starts', async () => {
         await page.goto(`/servers/${id}/edit`);
         await page.eval('window.offers = 0; window.offerRestart = () => { offers++; }');
