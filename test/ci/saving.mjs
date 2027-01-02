@@ -515,17 +515,24 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
     });
 
     await run.step('waits for a slow icon upload, and calls off one that stops', async () => {
-        for (const { how, upload, says, titles } of [
+        for (const { how, upload, says, titles, shown = false, calledOff = false } of [
             { how: 'a slow upload', says: 'Backup created and icon saved.', titles: ['Uploading icon…', 'Creating backup…'], upload: `
-                for (let sent = 0; sent < 20; sent++) { options.onProgress(sent, 20); await wait(60_000); }
+                for (let sent = 0; sent < 20; sent++) { options.onProgress(sent, 20); await wait(60_000); if (sent === 5) end('failed', 'from another save'); }
                 options.onProgress(20, 20);
                 await wait(60_000);
-                later(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
-                    detail: { serverId: '${id}', operation: 'settings-save', status: 'complete', payload: {} } })), 20);
+                later(() => end('complete'), 20);
                 return { ok: true, status: 202, data: {} };` },
-            { how: 'an upload that stops', says: 'Failed to save icon.', titles: ['Uploading icon…'], upload: `
+            { how: 'an upload that stops', says: 'Failed to save icon.', titles: ['Uploading icon…'], shown: true, calledOff: true, upload: `
                 options.onProgress(5, 20);
-                return new Promise(() => {});` }
+                return new Promise(() => {});` },
+            { how: 'an upload that starts again and stops', says: 'Failed to save icon.', titles: ['Uploading icon…', 'Creating backup…', 'Uploading icon…'], shown: true, calledOff: true, upload: `
+                options.onProgress(20, 20);
+                await wait(60_000);
+                options.onProgress(5, 20);
+                return new Promise(() => {});` },
+            { how: 'an upload whose answer is lost', says: 'Lost the connection to the panel. Reload the page to check.', titles: ['Uploading icon…', 'Creating backup…'], shown: true, upload: `
+                options.onProgress(20, 20);
+                return { ok: false, status: 0, data: { error: 'Upload failed.' } };` }
         ]) {
             await page.goto(`/servers/${id}/edit`);
             await watchOverlay();
@@ -543,6 +550,8 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 window.said = [];
                 const show = window.showToast;
                 window.showToast = (message, type) => { said.push(message); show(message, type); };
+                const end = (status, error) => document.dispatchEvent(new CustomEvent('craftbox:operation', {
+                    detail: { serverId: '${id}', operation: 'settings-save', status, error, payload: {} } }));
                 window.uploadFile = async (path, file, options) => {
                     options.signal.addEventListener('abort', () => { window.calledOff = true; });
                     ${upload}
@@ -555,9 +564,9 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             assert(seen.said === says, `after ${how}, it said ${seen.said}`);
             // The first is replaced before it's drawn
             assert(seen.titles === ['Creating backup…', ...titles].join('|'), `${how}: ${seen.titles}`);
-            assert(seen.calledOff === (how === 'an upload that stops'), `${how}: called off is ${seen.calledOff}`);
-            if (seen.calledOff) {
-                assert(await isShown(), 'the card is gone after an upload that stopped');
+            assert(seen.calledOff === calledOff, `${how}: called off is ${seen.calledOff}`);
+            if (shown) {
+                assert(await isShown(), `the card is gone after ${how}`);
                 await page.click('#save-card-cancel');
             }
             await cardGoes();
@@ -613,6 +622,16 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 assert(Math.abs(turned.height - opening.height) < 2, `it jumps when unticked part of the way: ${all}`);
                 assert(Math.abs(end.height - closed.height) < 1, `it doesn't close: ${all}`);
                 assert(Object.values(seen.at).every((s) => s.scroll === closed.scroll && Math.abs(s.bottom - closed.bottom) < 1), `something else moves: ${all}`);
+                // The next time it shows, the page keeps only the room it needs
+                await page.click('#saveBackup');
+                await sleep(400);
+                await page.click('#save-card-cancel');
+                await cardGoes();
+                await sleep(400);
+                await page.click('#autoRestart');
+                await cardComes();
+                const [kept, height] = await page.eval(`[parseInt(document.documentElement.style.getPropertyValue('--save-card-height')), document.getElementById('save-card').offsetHeight]`);
+                assert(kept === height, `the page keeps ${kept} px for a card of ${height}`);
                 await page.click('#save-card-cancel');
                 await cardGoes();
             }

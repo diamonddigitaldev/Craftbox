@@ -122,7 +122,10 @@ var saveCard = (function () {
         // Filling this is what's read out, once, each time the card appears
         status.textContent = on ? UNSAVED : '';
         room = 0;
-        if (on) uncoverField();
+        if (on) {
+            keepHeight();
+            uncoverField();
+        }
         else if (backupCheck) backupCheck.checked = false;
     }
 
@@ -406,7 +409,7 @@ var saveCard = (function () {
         var before = await saveEvents(serverId);
         if (!before) return { ok: false, message: failed };
         // Before the request, as a small server can be finished before it returns
-        var done = awaitOperation(serverId, 'settings-save');
+        var done = awaitSave(serverId, upload);
         var res = await answerToBackup(serverId, done, send(upload && upload.options), upload);
         var result = api.result(res, failed);
         if (!result.ok) {
@@ -454,6 +457,21 @@ var saveCard = (function () {
         return upload;
     }
 
+    // A save that ends while this one is still uploading is someone else's
+    function awaitSave(serverId, upload) {
+        var next;
+        async function own() {
+            do {
+                next = awaitOperation(serverId, 'settings-save');
+                var msg = await next;
+            } while (upload && !upload.done);
+            return msg;
+        }
+        var done = own();
+        done.cancel = function () { next.cancel(); };
+        return done;
+    }
+
     function wait(ms) {
         return new Promise(function (resolve) { setTimeout(resolve, ms); });
     }
@@ -475,24 +493,31 @@ var saveCard = (function () {
     async function answerToBackup(serverId, done, request, upload) {
         var answered = false;
         async function lost() {
-            while (upload && !upload.done && !answered) {
-                await wait(5000);
-                if (upload.done || answered || Date.now() - upload.moved < LOST_AFTER) continue;
-                upload.stop();
-                return { ok: false, status: 0 };
-            }
             var heard = Date.now();
             for (var tries = 0; tries < 120 && Date.now() - heard < LOST_AFTER && !answered; tries++) {
                 await wait(5000);
+                // It can also start again, after it was done
+                if (upload && !upload.done && !answered) {
+                    if (Date.now() - upload.moved >= LOST_AFTER) {
+                        upload.stop();
+                        return { ok: false, status: 0 };
+                    }
+                    tries = 0;
+                    heard = Date.now();
+                    continue;
+                }
                 // "stopped" says nothing yet, so the overlay doesn't follow this
                 if (!answered && (await ask('/api/v1/servers/' + serverId)).ok) heard = Date.now();
             }
+            if (upload && !answered) upload.stop();
             return NO_ANSWER;
         }
         var finished = done.then(function () { return wait(5000); })
             .then(function () { return { ok: true, status: 202, data: {} }; });
         var res = await Promise.race([request, finished, lost()]);
         answered = true;
+        // All of the file was sent, so it may have been saved
+        if (upload && upload.done && res.status === 0) return NO_ANSWER;
         return res;
     }
 
