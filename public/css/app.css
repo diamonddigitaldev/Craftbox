@@ -901,6 +901,11 @@ td > .material-icons-outlined {
     gap: 0.5rem;
 }
 
+/* Wide enough for "Saving…", so nothing beside it moves as its words change */
+#save-card-save {
+    min-width: 7.5rem;
+}
+
 /* On its own line, and only while a backup is asked for and would stop the
    server. The card makes room first, so the line is never seen cut in half. */
 .save-card-help {

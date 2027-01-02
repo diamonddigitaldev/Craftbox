@@ -664,15 +664,18 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             const button = document.getElementById('save-card-save');
             window.button = [];
             window.gone = 0;
+            window.places = new Set();
             const look = () => {
+                places.add(['save-card-cancel', 'save-card-save'].map((el) => document.getElementById(el).offsetLeft + ' ' + document.getElementById(el).offsetWidth).join(', '));
                 if (!card.classList.contains('show')) { gone ||= performance.now(); return; }
                 const says = button.querySelector('.icon-label')?.textContent + (button.disabled ? ', off' : '');
                 if (button.disabled && window.button.at(-1)?.says !== says) window.button.push({ says, at: performance.now() });
             };
             new MutationObserver(look).observe(card, { subtree: true, childList: true, attributes: true });
+            look();
         })()`);
         const watched = () => page.eval(`({ says: button.map((b) => b.says).join(' | '), stayed: gone && gone - button.at(-1).at,
-            read: document.getElementById('save-card-status').textContent })`);
+            read: document.getElementById('save-card-status').textContent, places: [...places] })`);
         const savedShows = () => page.waitFor(`button.at(-1)?.says === 'Saved!, off'`, { what: '"Saved!"' });
         try {
             for (const [path, field, backup, reducedMotion] of [[`/servers/${id}/edit`, '#advertisedIp'], [`/servers/${id}/edit`, '#advertisedIp', true],
@@ -690,9 +693,10 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
                 // It's all saved by now, so nothing asks before leaving
                 assert(await page.eval(`window.dispatchEvent(new Event('beforeunload', { cancelable: true })) && !saveCard.hasChanges()`), `${how}: it still asks`);
                 await cardGoes();
-                const { says, stayed, read } = await watched();
+                const { says, stayed, read, places } = await watched();
                 assert(says === 'Saving…, off | Saved!, off', `${how}: ${says}`);
                 assert(stayed > 450 && stayed < 2000, `${how}: "Saved!" stayed for ${stayed} ms`);
+                assert(places.length === 1, `${how}: the buttons moved (${places.join(' | ')})`);
                 // The toast is read out, and nothing else
                 assert(read === '' && (await takeToasts()).length === 1, `${how}: read out twice`);
                 await assertClean(how);
