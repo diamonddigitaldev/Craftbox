@@ -261,8 +261,12 @@ async function restoreBackup(serverId, backupId) {
                         current[key] = savedConfig[key];
                     }
                 }
-                // A record has no address until one is set
+                // A record has no address until one is set, and an older one may
+                // not have these switches
                 if (current.advertisedIp && !savedConfig.advertisedIp) current.advertisedIp = null;
+                for (const key of ['autoRestart', 'statusPagePublic']) {
+                    if (savedConfig[key] === undefined) current[key] = false;
+                }
                 await serversDb.set(`server_${serverId}`, current);
                 log('info', `[${server.name}] Server configuration restored from backup.`);
             } catch (err) {

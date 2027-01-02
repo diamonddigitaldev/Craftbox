@@ -46,6 +46,8 @@ var saveCard = (function () {
     var restarted = null;  // the server a backup has just stopped and started
     var covered = null;    // what was made inert, while the overlay is over the page
     var phase = '';
+    var room = 0;          // the height kept for the card, at the width in roomFor
+    var roomFor = 0;
 
     // ── What changed ──
 
@@ -119,6 +121,7 @@ var saveCard = (function () {
         document.documentElement.classList.toggle('has-save-card', on);
         // Filling this is what's read out, once, each time the card appears
         status.textContent = on ? UNSAVED : '';
+        room = 0;
         if (on) uncoverField();
         else if (backupCheck) backupCheck.checked = false;
     }
@@ -233,6 +236,7 @@ var saveCard = (function () {
     // It stays from the press until the server is back.
 
     var PHASES = {
+        uploading: ['Uploading icon…', 'Please wait while your icon is uploaded.'],
         stopping: ['Stopping server…', 'The backup will begin once the server has stopped.'],
         backing_up: ['Creating backup…', 'Compressing server files.'],
         saving: ['Saving changes…', 'Please wait while your changes are applied.'],
@@ -248,11 +252,15 @@ var saveCard = (function () {
         status.textContent = PHASES[name].join(' ');
     }
 
+    function showFirstPhase() {
+        showPhase(isServerStopped() ? 'backing_up' : 'stopping');
+    }
+
     function cover() {
         // Keeps the keyboard and screen readers out of what's behind
         covered = Array.prototype.filter.call(document.body.children, function (el) { return el !== status && !el.inert; });
         phase = '';
-        showPhase(isServerStopped() ? 'backing_up' : 'stopping');
+        showFirstPhase();
         covered = covered.filter(function (el) { return !el.contains(document.getElementById('overlay-title')); });
         document.activeElement.blur();
         covered.forEach(function (el) { el.inert = true; });
@@ -268,6 +276,8 @@ var saveCard = (function () {
 
     // The change is applied between the backup and the start, as "stopped"
     function followState(state) {
+        // The save hasn't reached the server yet
+        if (phase === 'uploading') return;
         if (state === 'stopped') {
             if (phase === 'backing_up') showPhase('saving');
         } else if (PHASES[state]) showPhase(state);
@@ -389,13 +399,15 @@ var saveCard = (function () {
     // For a save that makes a backup first: the server stops, is backed up,
     // saved and started again in the background, and says so when it's done.
     // `send` makes the request, and `what` and `failed` are for the messages.
-    api.saveWithBackup = async function (serverId, send, what, failed) {
+    // `sendsFile`: it uploads a file first, and gives uploadFile() what it's handed.
+    api.saveWithBackup = async function (serverId, send, what, failed, sendsFile) {
+        var upload = sendsFile ? followUpload() : null;
         var wasUp = !isServerStopped();
         var before = await saveEvents(serverId);
         if (!before) return { ok: false, message: failed };
         // Before the request, as a small server can be finished before it returns
         var done = awaitOperation(serverId, 'settings-save');
-        var res = await answerToBackup(serverId, done, send());
+        var res = await answerToBackup(serverId, done, send(upload && upload.options), upload);
         var result = api.result(res, failed);
         if (!result.ok) {
             done.cancel();
@@ -423,6 +435,25 @@ var saveCard = (function () {
         return result;
     };
 
+    // A slow upload isn't a lost connection, so the wait for an answer starts
+    // once it's done. One that stops moving is called off, so that it can't be
+    // saved after the page has said it wasn't.
+    function followUpload() {
+        var stop = new AbortController();
+        var upload = { done: false, moved: Date.now(), stop: function () { stop.abort(); } };
+        upload.options = {
+            signal: stop.signal,
+            onProgress: function (loaded, total) {
+                upload.moved = Date.now();
+                upload.done = loaded >= total;
+                if (!upload.done) showPhase('uploading');
+                else if (phase === 'uploading') showFirstPhase();
+            }
+        };
+        showPhase('uploading');
+        return upload;
+    }
+
     function wait(ms) {
         return new Promise(function (resolve) { setTimeout(resolve, ms); });
     }
@@ -441,9 +472,15 @@ var saveCard = (function () {
     // stopped. That's slow for a big world, so it's only given up when the panel
     // stops answering anything for a while, or after about 10 minutes. The answer can be
     // lost on its own too, and then `done` shows that the save went through.
-    async function answerToBackup(serverId, done, request) {
+    async function answerToBackup(serverId, done, request, upload) {
         var answered = false;
         async function lost() {
+            while (upload && !upload.done && !answered) {
+                await wait(5000);
+                if (upload.done || answered || Date.now() - upload.moved < LOST_AFTER) continue;
+                upload.stop();
+                return { ok: false, status: 0 };
+            }
             var heard = Date.now();
             for (var tries = 0; tries < 120 && Date.now() - heard < LOST_AFTER && !answered; tries++) {
                 await wait(5000);
@@ -576,9 +613,13 @@ var saveCard = (function () {
     // ── Room for the card ──
 
     // The page is given the card's height at the bottom, so it never covers
-    // the last field (see "Save Card" in app.css)
+    // the last field (see "Save Card" in app.css). Kept when the card gets
+    // shorter, as the end of the page would move.
     function keepHeight() {
-        document.documentElement.style.setProperty('--save-card-height', card.offsetHeight + 'px');
+        if (card.offsetWidth !== roomFor) room = 0;
+        roomFor = card.offsetWidth;
+        room = Math.max(room, card.offsetHeight);
+        document.documentElement.style.setProperty('--save-card-height', room + 'px');
     }
     new ResizeObserver(keepHeight).observe(card);
 

@@ -281,6 +281,21 @@ test('an address set after a backup goes when the backup is restored', async () 
     assert.equal((await db.serversDb.get(`server_${id}`)).advertisedIp, null);
 });
 
+test('switches an older record never had go off when its backup is restored', async () => {
+    const { createBackup, restoreBackup } = require('../../src/mc/BackupManager');
+    const id = await addServer();
+    const old = await db.serversDb.get(`server_${id}`);
+    for (const key of ['autoRestart', 'autoStart', 'statusPagePublic']) delete old[key];
+    await db.serversDb.set(`server_${id}`, old);
+    const backup = await createBackup(id, 'Before', 'manual');
+    const extras = { autoRestart: true, autoStart: true, statusPagePublic: true };
+    assert.equal((await post(`/api/v1/servers/${id}/edit`, { extras })).status, 200);
+    await restoreBackup(id, backup.id);
+    const saved = await db.serversDb.get(`server_${id}`);
+    // A restore leaves auto-start as it is
+    assert.deepEqual([saved.autoRestart, saved.autoStart, saved.statusPagePublic], [false, true, false]);
+});
+
 test('a whole record sent back to /edit leaves the switches and address alone', async () => {
     const old = { autoRestart: false, autoStart: false, statusPagePublic: true, advertisedIp: 'old.example.com' };
     const now = { autoRestart: true, autoStart: true, statusPagePublic: false, advertisedIp: 'new.example.com' };

@@ -514,6 +514,129 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
         await cardGoes();
     });
 
+    await run.step('waits for a slow icon upload, and calls off one that stops', async () => {
+        for (const { how, upload, says, titles } of [
+            { how: 'a slow upload', says: 'Backup created and icon saved.', titles: ['Uploading icon…', 'Creating backup…'], upload: `
+                for (let sent = 0; sent < 20; sent++) { options.onProgress(sent, 20); await wait(60_000); }
+                options.onProgress(20, 20);
+                await wait(60_000);
+                later(() => document.dispatchEvent(new CustomEvent('craftbox:operation', {
+                    detail: { serverId: '${id}', operation: 'settings-save', status: 'complete', payload: {} } })), 20);
+                return { ok: true, status: 202, data: {} };` },
+            { how: 'an upload that stops', says: 'Failed to save icon.', titles: ['Uploading icon…'], upload: `
+                options.onProgress(5, 20);
+                return new Promise(() => {});` }
+        ]) {
+            await page.goto(`/servers/${id}/edit`);
+            await watchOverlay();
+            await pickIcon('wide.png', 'image/png', png(300, 120));
+            await cardComes();
+            await page.click('#saveBackup');
+            // On a clock that's 200 times as fast
+            await page.eval(`(() => {
+                const later = window.setTimeout;
+                window.setTimeout = (go, ms, ...rest) => later(go, ms / 200, ...rest);
+                const now = Date.now, began = now();
+                Date.now = () => began + (now() - began) * 200;
+                const wait = (ms) => new Promise((go) => setTimeout(go, ms));
+                window.isServerStopped = () => true;
+                window.said = [];
+                const show = window.showToast;
+                window.showToast = (message, type) => { said.push(message); show(message, type); };
+                window.uploadFile = async (path, file, options) => {
+                    options.signal.addEventListener('abort', () => { window.calledOff = true; });
+                    ${upload}
+                };
+            })()`);
+            await page.click('#save-card-save');
+            await page.waitFor('!isOverlayVisible()', { timeoutMs: 30_000, what: `the overlay to go after ${how}` });
+            await assertUncovered();
+            const seen = await page.eval(`({ said: said.join('|'), titles: covers.map((c) => c.title).join('|'), calledOff: !!window.calledOff })`);
+            assert(seen.said === says, `after ${how}, it said ${seen.said}`);
+            // The first is replaced before it's drawn
+            assert(seen.titles === ['Creating backup…', ...titles].join('|'), `${how}: ${seen.titles}`);
+            assert(seen.calledOff === (how === 'an upload that stops'), `${how}: called off is ${seen.calledOff}`);
+            if (seen.calledOff) {
+                assert(await isShown(), 'the card is gone after an upload that stopped');
+                await page.click('#save-card-cancel');
+            }
+            await cardGoes();
+        }
+        page.takeProblems();
+    });
+
+    await run.step('grows the save card smoothly for the line about the backup', async () => {
+        await page.goto(`/servers/${id}/edit`);
+        try {
+            for (const size of [{}, { width: 390, height: 700 }]) {
+                await page.emulate(size);
+                await page.goto(`/servers/${id}/edit`);
+                // As on a running server, where the line counts
+                await page.eval(`document.querySelector('.save-card-help > span').classList.remove('d-none')`);
+                await page.click('#autoRestart');
+                await cardComes();
+                await sleep(500);
+                // Stops the movement part of the way through, to measure it there
+                const seen = await page.eval(`(async () => {
+                    const card = document.getElementById('save-card');
+                    const box = document.getElementById('saveBackup');
+                    const line = card.querySelector('.save-card-help');
+                    scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+                    const measure = () => { const { height, bottom } = card.getBoundingClientRect();
+                        return { height, bottom, opacity: Number(getComputedStyle(line).opacity), scroll: scrollY }; };
+                    const moving = () => card.getAnimations({ subtree: true });
+                    const stopAt = (ms) => moving().forEach((a) => { a.pause(); a.currentTime = ms; });
+                    const settle = async () => { moving().forEach((a) => a.finish()); await new Promise((go) => setTimeout(go, 100)); };
+                    const closed = measure();
+                    box.click(); stopAt(100);
+                    const opening = measure();
+                    box.click(); stopAt(0);
+                    const turned = measure();
+                    box.click(); stopAt(200);
+                    const fadingIn = measure().opacity;
+                    await settle();
+                    const open = measure();
+                    box.click(); stopAt(50);
+                    const fadingOut = measure().opacity;
+                    stopAt(100);
+                    const closing = measure();
+                    await settle();
+                    return { at: { closed, opening, turned, open, closing, end: measure() }, fading: [fadingIn, fadingOut] };
+                })()`);
+                const { closed, opening, turned, open, closing, end } = seen.at;
+                const all = JSON.stringify(seen);
+                assert(open.height > closed.height + 15 && open.opacity === 1 && closed.opacity === 0, `the line doesn't open: ${all}`);
+                for (const half of [opening, closing]) {
+                    assert(half.height > closed.height + 2 && half.height < open.height - 2, `it jumps: ${all}`);
+                }
+                assert(seen.fading.every((o) => o > 0 && o < 1), `the line doesn't fade: ${all}`);
+                assert(Math.abs(turned.height - opening.height) < 2, `it jumps when unticked part of the way: ${all}`);
+                assert(Math.abs(end.height - closed.height) < 1, `it doesn't close: ${all}`);
+                assert(Object.values(seen.at).every((s) => s.scroll === closed.scroll && Math.abs(s.bottom - closed.bottom) < 1), `something else moves: ${all}`);
+                await page.click('#save-card-cancel');
+                await cardGoes();
+            }
+            await page.click('#autoRestart');
+            await cardComes();
+            await page.emulate({ reducedMotion: true });
+            const heights = await page.eval(`(async () => {
+                const card = document.getElementById('save-card');
+                const before = card.offsetHeight;
+                document.getElementById('saveBackup').click();
+                await new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go)));
+                const soon = card.offsetHeight;
+                await new Promise((go) => setTimeout(go, 400));
+                return [before, soon, card.offsetHeight];
+            })()`);
+            assert(heights[1] > heights[0] && heights[1] === heights[2], `it moves with animations off: ${heights}`);
+        } finally {
+            await page.emulate();
+        }
+        await page.click('#save-card-cancel');
+        await cardGoes();
+        await assertClean('Settings after ticking the backup');
+    });
+
     await run.step('offers a restart only for what a running server reads when it starts', async () => {
         await page.goto(`/servers/${id}/edit`);
         await page.eval('window.offers = 0; window.offerRestart = () => { offers++; }');

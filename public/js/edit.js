@@ -68,14 +68,14 @@ function _busyButton(form, label) {
             Object.assign(body, values);
         });
         var what = parts.length === 1 && parts[0].what || 'settings';
-        var result = await saveCard.saveWithBackup(serverId, function () {
-            var icon = body.icon;
-            if (!(icon instanceof File)) return apiFetch(url, { method: 'POST', body: body });
+        var icon = body.icon;
+        var result = await saveCard.saveWithBackup(serverId, function (upload) {
+            if (!upload) return apiFetch(url, { method: 'POST', body: body });
             var rest = Object.assign({}, body);
             delete rest.icon;
             if (rest.extras) rest.extras = JSON.stringify(rest.extras);
-            return uploadFile(url, icon, { fieldName: 'icon', fields: rest });
-        }, what, 'Failed to save ' + what + '.');
+            return uploadFile(url, icon, Object.assign({ fieldName: 'icon', fields: rest }, upload));
+        }, what, 'Failed to save ' + what + '.', icon instanceof File);
         if (result.ok && body.name) showSaved(body);
         return result;
     };
