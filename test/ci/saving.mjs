@@ -291,7 +291,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
             { how: 'a phone that slept while the server was saved', state: 'running', gap: 600_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a phone that slept before the answer', post: 'late', state: 'running', gap: 600_000, done: { status: 'complete', payload: { restarted: true } }, says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a phone whose save was cut off as it slept', post: 'cut', state: 'running', gap: 600_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
-            { how: 'a phone that slept after a long silence', state: 'running', gap: 600_000, after: 156_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
+            { how: 'a phone that slept after a long silence', state: 'running', gap: 600_000, after: 160_000, event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a clock that was put back', get: 'never', gap: -3_600_000, says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
             { how: 'a proxy that gave up', post: 'proxy', state: 'running', event: 'Pre-properties backup created', says: 'Backup created and properties saved. Server restarted.' },
             { how: 'a save that never got there, as someone else made one', post: 'cut', state: 'running', theirs: true, event: 'Pre-properties backup created', done: { status: 'complete', payload: { restarted: true } }, says: 'Lost the connection to the panel. Reload the page to check.', shown: true },
@@ -540,7 +540,7 @@ export async function savingSteps({ run, page, api, server: { id, name }, pagePr
     await run.step('waits for a slow icon upload, and calls off one that stops', async () => {
         for (const { how, upload, says, titles, shown = false, calledOff = false } of [
             { how: 'a slow upload', says: 'Backup created and icon saved.', titles: ['Uploading icon…', 'Creating backup…'], upload: `
-                for (let sent = 0; sent < 20; sent++) { options.onProgress(sent, 20); await wait(60_000); if (sent === 5) end('failed', 'from another save', 'theirs'); }
+                for (let sent = 0; sent < 20; sent++) { options.onProgress(sent, 20); await wait(60_000); if (sent === 5) end('failed', 'from someone else', 'theirs'); if (sent === 9) end('failed', 'from an earlier try'); }
                 options.onProgress(20, 20);
                 await wait(60_000);
                 later(() => end('complete'), 20);

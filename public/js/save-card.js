@@ -461,7 +461,7 @@ var saveCard = (function () {
         var before = await saveEvents(serverId);
         if (!before) return { ok: false, message: failed };
         // Before the request, as a small server can be finished before it returns
-        var done = awaitSave(serverId);
+        var done = awaitSave(serverId, upload);
         var res = await answerToBackup(serverId, done, send(upload && upload.options), upload);
         var result = api.result(res, failed);
         if (!result.ok) {
@@ -515,13 +515,14 @@ var saveCard = (function () {
         return !!from && from.origin === window.CRAFTBOX_CLIENT_ID;
     }
 
-    function awaitSave(serverId) {
+    // One that ends while the upload is still going is an earlier try
+    function awaitSave(serverId, upload) {
         var next;
         async function own() {
             do {
                 next = awaitOperation(serverId, 'settings-save');
                 var msg = await next;
-            } while (!isOurs(msg.payload));
+            } while (!isOurs(msg.payload) || (upload && !upload.done));
             return msg;
         }
         var done = own();
